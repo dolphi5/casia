@@ -279,9 +279,20 @@ async function checkWaiver(p, afterForm) {
 
 $id('btn-waiver-done').onclick = guard(() => checkWaiver(current, true));
 
+const playerClasses = async mundaneId => {
+  const d = await ork('Player/GetPlayerClasses', { MundaneId: mundaneId });
+  return Array.isArray(d.Classes) ? d.Classes : Object.values(d.Classes || {});
+};
+
+// Adds one attendance row for the current setup (park day or event occurrence).
+function addAttendance(p, classId, credits, s = settings()) {
+  return s.mode === 'event'
+    ? jsork.event.addAttendance(p.MundaneId, p.Persona, classId, credits, s.date, '', s.detailId)
+    : jsork.addParkAttendance(p.MundaneId, p.Persona, classId, s.date, credits, '', s.parkId, 0);
+}
+
 async function showClasses(p) {
-  const d = await ork('Player/GetPlayerClasses', { MundaneId: p.MundaneId });
-  const classes = (Array.isArray(d.Classes) ? d.Classes : Object.values(d.Classes || {}))
+  const classes = (await playerClasses(p.MundaneId))
     .map(c => ({ ...c, total: (Number(c.Credits) || 0) + (Number(c.Reconciled) || 0) }));
   for (const w of document.querySelectorAll('#k-class .who')) w.textContent = p.Persona;
   $id('classes').replaceChildren(...classes.map(c => {
@@ -297,8 +308,7 @@ async function submit(p, c) {
   const s = settings();
   for (const b of $id('classes').querySelectorAll('button')) b.disabled = true;
   msg('kiosk-msg', 'Signing you in…');
-  if (s.mode === 'event') await jsork.event.addAttendance(p.MundaneId, p.Persona, c.ClassId, s.credits, s.date, '', s.detailId);
-  else await jsork.addParkAttendance(p.MundaneId, p.Persona, c.ClassId, s.date, s.credits, '', s.parkId, 0);
+  await addAttendance(p, c.ClassId, s.credits, s);
   addLog('sign-in', p, `${c.ClassName} +${s.credits}`);
   const before = jsork._priv.levelForCredits(c.total);
   const after = jsork._priv.levelForCredits(c.total + s.credits);
@@ -378,6 +388,100 @@ async function renderHistory() {
     msg('maint-msg', rows.length ? '' : 'No attendance recorded.');
   } catch (err) { msg('maint-msg', 'Could not load attendance: ' + errText(err)); }
 }
+
+// ---------- bulk add ----------
+
+let bulk = [];          // rows being edited: { line, results, mundaneId, classId, credits, status }
+let classList = [];     // { ClassId, ClassName }, the same for every player
+
+$id('b-file').onchange = async () => {
+  const file = $id('b-file').files[0];
+  if (file) $id('b-text').value = await file.text();
+};
+
+$id('btn-bulk-check').onclick = async () => {
+  const lines = CasiaMatch.parseBulk($id('b-text').value);
+  if (!lines.length) return msg('bulk-msg', 'Enter at least one "Persona,Class" line.');
+  const btn = $id('btn-bulk-check');
+  btn.disabled = true;
+  try {
+    if (!classList.length) classList = (await playerClasses(pm().MundaneId)).map(c => ({ ClassId: c.ClassId, ClassName: c.ClassName }));
+    bulk = [];
+    for (const [i, l] of lines.entries()) {
+      msg('bulk-msg', `Looking up ${i + 1} of ${lines.length}…`);
+      const results = l.persona.length >= 2 ? await jsork.searchservice.searchPlayer(l.persona) : [];
+      bulk.push({
+        line: l, results,
+        mundaneId: String((CasiaMatch.exactPlayer(results, l.persona) || {}).MundaneId || ''),
+        classId: String((CasiaMatch.findClass(classList, l.className) || {}).ClassId || ''),
+        credits: l.credits || settings().credits,
+        status: '',
+      });
+    }
+    msg('bulk-msg', 'Check each row, fix any blanks, then Add all.');
+    renderBulk();
+  } catch (err) {
+    msg('bulk-msg', 'Lookup failed: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+function renderBulk() {
+  $id('b-table').hidden = $id('btn-bulk-submit').hidden = !bulk.length;
+  $id('b-rows').replaceChildren(...bulk.map((b, i) => {
+    const who = el('select');
+    who.append(el('option', b.results.length ? `— choose "${b.line.persona}" —` : `"${b.line.persona}" not found`, { value: '' }),
+      ...b.results.map(r => el('option', `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}${Number(r.Waivered) === 1 ? '' : ' · NO WAIVER'}`,
+        { value: String(r.MundaneId) })));
+    who.value = b.mundaneId;
+    who.onchange = () => { b.mundaneId = who.value; };
+    const cls = el('select');
+    cls.append(el('option', b.line.className ? `— "${b.line.className}"? —` : '— class —', { value: '' }),
+      ...classList.map(c => el('option', c.ClassName, { value: String(c.ClassId) })));
+    cls.value = b.classId;
+    cls.onchange = () => { b.classId = cls.value; };
+    const cr = el('input', null, { type: 'number', min: 1, max: 10, value: b.credits });
+    cr.onchange = () => { b.credits = Number(cr.value); };
+    const rm = el('button', '✕', { className: 'secondary', title: 'Drop this row' });
+    rm.onclick = () => { bulk.splice(i, 1); renderBulk(); };
+    const tr = el('tr');
+    for (const c of [who, cls, cr]) tr.append(el('td').appendChild(c).parentNode);
+    tr.append(el('td', b.status), el('td').appendChild(rm).parentNode);
+    return tr;
+  }));
+}
+
+$id('btn-bulk-submit').onclick = async () => {
+  const todo = bulk.filter(b => b.status !== 'Added');
+  if (todo.some(b => !b.mundaneId || !b.classId || !(b.credits > 0))) return msg('bulk-msg', 'Every row needs a player, a class and credits. Drop rows you don\'t want.');
+  const btn = $id('btn-bulk-submit');
+  btn.disabled = true;
+  try {
+    const already = new Set((await attendanceRows()).map(a => String(a.MundaneId)));
+    for (const b of todo) {
+      const p = b.results.find(r => String(r.MundaneId) === b.mundaneId);
+      const c = classList.find(x => String(x.ClassId) === b.classId);
+      if (already.has(b.mundaneId)) b.status = 'Already signed in';
+      else {
+        try {
+          await addAttendance(p, c.ClassId, b.credits);
+          already.add(b.mundaneId);
+          addLog('bulk-add', p, `${c.ClassName} +${b.credits}`);
+          b.status = 'Added';
+        } catch (err) { b.status = 'Failed: ' + errText(err); }
+      }
+      renderBulk();
+    }
+    msg('bulk-msg', `${bulk.filter(b => b.status === 'Added').length} of ${bulk.length} added.`);
+    renderLog();
+    await renderHistory();
+  } catch (err) {
+    msg('bulk-msg', 'Bulk add failed: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 function renderLog() {
   const log = JSON.parse(localStorage.getItem('casia.log') || '[]').slice(0, 200);

@@ -11,7 +11,7 @@ header h1 button { font: inherit; padding: 0; margin: 0; background: none; color
 header #btn-maint { margin-left: auto; }
 main { max-width: 900px; margin: 0 auto; padding: 1rem; }
 label { display: block; margin: .6rem 0; }
-input, select { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }
+input, select, textarea { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }
 input[type=radio] { width: auto; }
 fieldset label { display: inline-block; margin-right: 1.5rem; }
 button { font: inherit; padding: .8rem 1.4rem; margin: .4rem .4rem .4rem 0; border: 0; border-radius: 6px; background: #23395b; color: #fff; cursor: pointer; }

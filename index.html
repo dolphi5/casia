@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
@@ -109,6 +109,18 @@
       <thead><tr><th>Persona</th><th>Class</th><th>Credits</th><th>Date</th><th>Entered by</th><th></th></tr></thead>
       <tbody id="m-rows"></tbody>
     </table>
+    <h3>Bulk add</h3>
+    <p>Adds to the current setup shown in the title bar. One player per line: <code>Persona,Class</code> or <code>Persona,Class,Credits</code>.</p>
+    <label>List <textarea id="b-text" rows="6" placeholder="Kismit,Healer"></textarea></label>
+    <label>…or load a .csv / .txt file <input id="b-file" type="file" accept=".csv,.txt,text/plain"></label>
+    <button id="btn-bulk-check">Check list</button>
+    <table id="b-table" hidden>
+      <thead><tr><th>Player</th><th>Class</th><th>Credits</th><th>Status</th><th></th></tr></thead>
+      <tbody id="b-rows"></tbody>
+    </table>
+    <button id="btn-bulk-submit" hidden>Add all to ORK</button>
+    <p class="msg" id="bulk-msg"></p>
+
     <h3>This device's log</h3>
     <table>
       <thead><tr><th>When</th><th>What</th><th>Persona</th><th>Detail</th></tr></thead>
@@ -128,7 +140,7 @@
 
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js"></script>
-<script src="match.js?v=2"></script>
-<script src="app.js?v=4"></script>
+<script src="match.js?v=3"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
