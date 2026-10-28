@@ -7,8 +7,9 @@ const RESET_MS = 5000;
 
 const $id = id => document.getElementById(id);
 const settings = () => JSON.parse(localStorage.getItem('casia.settings') || 'null');
-const pm = () => JSON.parse(sessionStorage.getItem('casia.pm') || 'null');
-const savePm = p => sessionStorage.setItem('casia.pm', JSON.stringify(p));
+// Officer login is kept on the device so the kiosk survives a closed tab; boot drops it once ORK says it expired.
+const pm = () => JSON.parse(localStorage.getItem('casia.pm') || 'null');
+const savePm = p => localStorage.setItem('casia.pm', JSON.stringify(p));
 
 // ---------- helpers ----------
 
@@ -209,7 +210,7 @@ function done(text, sub = '') {
 
 // Wraps a kiosk action so any failure shows on screen instead of silently stalling.
 const guard = fn => async (...args) => {
-  try { await fn(...args); } catch (err) { msg('kiosk-msg', 'Something went wrong: ' + errText(err) + ' — please ask the PM.'); }
+  try { await fn(...args); } catch (err) { msg('kiosk-msg', 'Something went wrong: ' + errText(err) + ' — please ask an officer.'); }
 };
 
 for (const b of document.querySelectorAll('#kiosk .cancel')) b.onclick = resetKiosk;
@@ -231,7 +232,7 @@ $id('search-form').onsubmit = guard(async e => {
 async function pick(mundaneId, isNew = false) {
   msg('kiosk-msg', 'Checking…');
   const p = current = { ...(await jsork.player.getInfo(mundaneId)), isNew };
-  if (Number(p.Suspended) === 1) return done(`${p.Persona}, please see the PM.`, 'Your ORK record is suspended.');
+  if (Number(p.Suspended) === 1) return done(`${p.Persona}, please see an officer.`, 'Your ORK record is suspended.');
   if (await alreadySignedIn(p)) return done(`${p.Persona}, you're already signed in.`);
   if (Number(p.Waivered) === 1) return showClasses(p);
   return checkWaiver(p, false);
@@ -338,7 +339,7 @@ $id('new-form').onsubmit = guard(async e => {
 $id('btn-maint').onclick = async () => { if (await confirmPm()) openMaint(); };
 $id('btn-setup').onclick = openSetup;
 $id('btn-kiosk').onclick = startKiosk;
-$id('btn-logout').onclick = () => { sessionStorage.removeItem('casia.pm'); jsork.logout(); show('login'); };
+$id('btn-logout').onclick = () => { localStorage.removeItem('casia.pm'); jsork.logout(); $id('config-label').textContent = ''; show('login'); };
 
 async function openMaint() {
   const s = settings();
@@ -389,9 +390,16 @@ function renderLog() {
 
 // ---------- boot ----------
 
-(function boot() {
+(async function boot() {
   const p = pm();
   if (!p) return show('login');
+  // WhoAmI only returns a UserId for a live session. If ORK can't be reached, keep the login and carry on.
+  const me = await ork('Authorization/WhoAmI', { Token: p.Token }).catch(() => null);
+  if (me && Number(me.UserId) !== Number(p.MundaneId)) {
+    localStorage.removeItem('casia.pm');
+    show('login');
+    return msg('login-msg', 'Your ORK login has expired. Please log in again.');
+  }
   jsork.TOKEN = p.Token;
   settings() ? startKiosk() : openSetup();
 })();
