@@ -1,6 +1,7 @@
 body { font: 18px/1.4 system-ui, sans-serif; margin: 0; background: #f6f4ef; color: #222; }
 header { display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: #23395b; color: #fff; }
 header h1 { margin: 0; font-size: 1.4rem; }
+header h1 button { font: inherit; padding: 0; margin: 0; background: none; color: inherit; }
 header #btn-maint { margin-left: auto; }
 main { max-width: 900px; margin: 0 auto; padding: 1rem; }
 label { display: block; margin: .6rem 0; }

@@ -378,6 +378,12 @@ function renderLog() {
   }));
 }
 
+// ---------- about ----------
+
+// Only before PM login, so players at the kiosk can't wander off.
+$id('btn-about').onclick = () => { if (!pm()) show('about'); };
+$id('btn-about-back').onclick = () => show('login');
+
 // ---------- boot ----------
 
 (function boot() {

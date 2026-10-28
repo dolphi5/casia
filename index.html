@@ -8,20 +8,28 @@
 </head>
 <body>
 <header>
-  <h1>CASIA</h1>
+  <h1><button id="btn-about">CASIA</button></h1>
   <span id="config-label"></span>
   <button id="btn-maint" hidden>Maintenance</button>
 </header>
 
 <main>
   <section id="login" hidden>
-    <h2>Park Monarch sign in</h2>
+    <h2>Prime Minister sign in</h2>
     <form id="login-form">
       <label>ORK username <input name="user" autocomplete="username" required></label>
       <label>Password <input name="pass" type="password" autocomplete="current-password" required></label>
       <button>Log in</button>
     </form>
     <p class="msg" id="login-msg"></p>
+  </section>
+
+  <section id="about" hidden>
+    <h2>About CASIA</h2>
+    <p>Complete Amtgard Sign In Application, version BETA 1.0</p>
+    <p><a href="https://ork.amtgard.com/orkui/index.php?Route=" target="_blank" rel="noopener">Amtgard ORK</a></p>
+    <p><a href="mailto:admin@casia-polaris.com?subject=CASIA%20Feedback">Feedback</a></p>
+    <button id="btn-about-back">Back</button>
   </section>
 
   <section id="setup" hidden>
