@@ -2,7 +2,6 @@
 'use strict';
 
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
-const WAIVER_FORM_ID = '223244404626147';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
 const RESET_MS = 5000;
 
@@ -111,7 +110,6 @@ async function openSetup() {
   setupForm.parkId.value = s.parkId || pm().ParkId;
   setupForm.date.value = s.date || today();
   setupForm.credits.value = s.credits || 1;
-  setupForm.jotformKey.value = s.jotformKey || '';
   document.body.className = 'mode-' + s.mode;
   msg('setup-msg', 'Loading kingdom events…');
   try {
@@ -162,7 +160,6 @@ setupForm.onsubmit = e => {
     detailId: Number(f.detailId.value) || null,
     date: f.date.value,
     credits: Number(f.credits.value),
-    jotformKey: f.jotformKey.value.trim(),
   }));
   addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}`);
   startKiosk();
@@ -237,19 +234,18 @@ async function alreadySignedIn(p) {
   return (await attendanceRows()).some(a => Number(a.MundaneId) === Number(p.MundaneId));
 }
 
-async function jotformSubmissions() {
-  const key = settings().jotformKey;
-  // ponytail: newest 1000 submissions only; older waivers are not found and the player re-signs. Page with offset if that bites.
-  const r = await fetch(`https://api.jotform.com/form/${WAIVER_FORM_ID}/submissions?apiKey=${encodeURIComponent(key)}&limit=1000&orderby=created_at`);
-  const d = await r.json();
-  if (d.responseCode !== 200) throw new Error('Jotform: ' + d.message);
-  return d.content || [];
+// Asks waiver.php, which holds the Jotform key server-side, whether the player has a Polaris waiver.
+async function findWaiver(p) {
+  const r = await fetch('waiver.php', { method: 'POST', body: JSON.stringify({ token: jsork.TOKEN, persona: p.Persona, given: p.GivenName, surname: p.Surname }) });
+  const d = await r.json().catch(() => ({ error: `waiver.php: HTTP ${r.status}` }));
+  if (d.error) throw new Error(d.error);
+  return d.found ? d : null;
 }
 
 // Looks the player up in the Jotform waivers; sets the ORK flag only for players in the PM's kingdom.
 async function checkWaiver(p, afterForm) {
   msg('kiosk-msg', 'Looking up your waiver…');
-  const found = CasiaMatch.findWaiver(await jotformSubmissions(), p);
+  const found = await findWaiver(p);
   if (!found) {
     for (const w of document.querySelectorAll('#k-waiver .who')) w.textContent = p.Persona;
     if (!$id('waiver-frame').getAttribute('src')) $id('waiver-frame').src = WAIVER_URL;

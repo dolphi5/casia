@@ -1,20 +1,30 @@
 # CASIA — Complete Amtgard Sign In Application
 
-Kiosk sign-in for Amtgard park days and events. A static page that talks to the ORK through [jsork](https://github.com/kenwalker/jsork) and checks waivers against the Polaris Jotform.
+Kiosk sign-in for Amtgard park days and events. A static page that talks to the ORK through [jsork](https://github.com/kenwalker/jsork), plus one PHP file (`waiver.php`) that checks waivers against the Polaris Jotform server-side.
+
+## Jotform key (server setup, once)
+
+Create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it):
+
+```php
+<?php return ['jotform_key' => 'YOUR-READ-ACCESS-KEY'];
+```
+
+`waiver.php` only answers callers with a live ORK session that holds an officer authorization, and returns just found / not found.
 
 ## Run
 
 ```
-python -m http.server 8000      # in this folder
+php -S localhost:8000      # in this folder; needs the mbstring and curl extensions
 ```
-Open http://localhost:8000. Any static host (GitHub Pages, Netlify) works too; there is no build step.
+Open http://localhost:8000. There is no build step. Any PHP host works.
 
-Test: `node test.mjs`
+Test: `node test.mjs` and `php test-waiver.php`
 
 ## Flow
 
 1. The PM logs in with their ORK account.
-2. Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in, Jotform API key (read access).
+2. Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in.
 3. Kiosk loop: search name → already signed in? → waivered in ORK?
    - If not waivered, look up the Jotform waiver. If found, set the ORK flag (PM's kingdom only). If not found, show the waiver form and look again after submit.
    - Then pick a class → attendance added → reset after 5 s.
