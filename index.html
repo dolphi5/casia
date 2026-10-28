@@ -4,11 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header>
-  <h1><button id="btn-about">CASIA</button></h1>
+  <div class="menu">
+    <h1><button aria-haspopup="true">CASIA</button></h1>
+    <ul id="about-menu">
+      <li>Complete Amtgard Sign In Application, version BETA 1.0</li>
+      <li><a href="https://ork.amtgard.com/orkui/index.php?Route=" target="_blank" rel="noopener">Amtgard ORK</a></li>
+      <li><a href="mailto:admin@casia-polaris.com?subject=CASIA%20Feedback">Feedback</a></li>
+    </ul>
+  </div>
   <span id="config-label"></span>
   <button id="btn-maint" hidden>Maintenance</button>
 </header>
@@ -22,14 +29,6 @@
       <button>Log in</button>
     </form>
     <p class="msg" id="login-msg"></p>
-  </section>
-
-  <section id="about" hidden>
-    <h2>About CASIA</h2>
-    <p>Complete Amtgard Sign In Application, version BETA 1.0</p>
-    <p><a href="https://ork.amtgard.com/orkui/index.php?Route=" target="_blank" rel="noopener">Amtgard ORK</a></p>
-    <p><a href="mailto:admin@casia-polaris.com?subject=CASIA%20Feedback">Feedback</a></p>
-    <button id="btn-about-back">Back</button>
   </section>
 
   <section id="setup" hidden>
@@ -130,6 +129,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js"></script>
 <script src="match.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

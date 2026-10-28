@@ -2,6 +2,12 @@ body { font: 18px/1.4 system-ui, sans-serif; margin: 0; background: #f6f4ef; col
 header { display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: #23395b; color: #fff; }
 header h1 { margin: 0; font-size: 1.4rem; }
 header h1 button { font: inherit; padding: 0; margin: 0; background: none; color: inherit; }
+/* Opens on hover, and on tap/keyboard focus for touch kiosks. */
+.menu { position: relative; }
+#about-menu { display: none; position: absolute; top: 100%; left: 0; z-index: 10; min-width: 16rem; margin: 0; padding: .5rem 0; list-style: none; background: #fff; color: #222; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+.menu:hover #about-menu:not([hidden]), .menu:focus-within #about-menu:not([hidden]) { display: block; }
+#about-menu li { padding: .5rem 1rem; font-size: .9rem; }
+#about-menu a { color: #23395b; }
 header #btn-maint { margin-left: auto; }
 main { max-width: 900px; margin: 0 auto; padding: 1rem; }
 label { display: block; margin: .6rem 0; }

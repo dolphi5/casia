@@ -34,6 +34,8 @@ function el(tag, text, attrs = {}) {
 function show(sectionId) {
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== sectionId;
   $id('btn-maint').hidden = sectionId !== 'kiosk';
+  // About menu only before PM login, so players at the kiosk can't wander off.
+  $id('about-menu').hidden = sectionId !== 'login';
 }
 
 function kioskStep(stepId) {
@@ -384,12 +386,6 @@ function renderLog() {
     return tr;
   }));
 }
-
-// ---------- about ----------
-
-// Only before PM login, so players at the kiosk can't wander off.
-$id('btn-about').onclick = () => { if (!pm()) show('about'); };
-$id('btn-about-back').onclick = () => show('login');
 
 // ---------- boot ----------
 
