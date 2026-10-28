@@ -34,7 +34,7 @@ Test: `node test.mjs` and `php test-waiver.php`
 ## First-run checklist (not verifiable without a PM login)
 
 - [ ] `Player/UpdatePlayer` with only `Waivered` + `Active` leaves other profile fields unchanged. Try it on a test player first.
-- [ ] Park attendance with `EventCalendarDetailId: 0` shows as a normal park day in the ORK UI.
+- [x] Park attendance with `EventCalendarDetailId: 0` shows as a normal park day in the ORK UI. (Confirmed 2026-10-28, Ethereal Tides.)
 - [ ] `Attendance/RemoveAttendance` removes an event attendance row, not just park rows.
 - [ ] `Player/CreatePlayer` returns the new MundaneId in `Detail` (if not, the app falls back to a search).
 - [ ] ORK "Forgot password" emails the new player.
