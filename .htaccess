@@ -1,0 +1,6 @@
+# Browsers re-check app files on each load (cheap 304 if unchanged), so kiosks pick up deploys right away.
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|js|css)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
