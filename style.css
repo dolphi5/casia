@@ -9,6 +9,8 @@ header h1 button { font: inherit; padding: 0; margin: 0; background: none; color
 #about-menu li { padding: .5rem 1rem; font-size: .9rem; }
 #about-menu a { color: #23395b; }
 header #btn-maint { margin-left: auto; }
+header.test-site { background: #b34700; }
+header.test-site::after { content: 'TEST SITE'; margin-left: auto; font-weight: bold; letter-spacing: .1em; }
 main { max-width: 900px; margin: 0 auto; padding: 1rem; }
 label { display: block; margin: .6rem 0; }
 input, select, textarea { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }

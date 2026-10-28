@@ -494,6 +494,12 @@ function renderLog() {
 
 // ---------- boot ----------
 
+// The test site writes to the real ORK too, so make it impossible to mistake for production.
+if (location.hostname.startsWith('test.')) {
+  document.querySelector('header').classList.add('test-site');
+  document.title = 'TEST · ' + document.title;
+}
+
 (async function boot() {
   const p = pm();
   if (!p) return show('login');
