@@ -24,7 +24,7 @@ Test: `node test.mjs` and `php test-waiver.php`
 ## Flow
 
 1. The PM logs in with their ORK account.
-2. Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in.
+2. A park-only officer (ORK Park grant, no Kingdom/admin grant) goes straight to a park day at their park, dated today, 1 credit; Maintenance → Setup changes it. Everyone else gets Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in.
 3. Kiosk loop: search name → already signed in? → waivered in ORK?
    - If not waivered, look up the Jotform waiver. If found, set the ORK flag (PM's kingdom only). If not found, show the waiver form and look again after submit.
    - Then pick a class → attendance added → reset after 5 s.

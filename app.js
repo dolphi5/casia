@@ -52,10 +52,13 @@ function renderConfigLabel() {
   const s = settings();
   document.body.className = 'mode-' + (s ? s.mode : 'park');
   $id('config-label').textContent = !s ? '' :
-    `${s.mode === 'event' ? s.eventName : 'Park ' + s.parkId} · ${s.date} · ${s.credits} credit${s.credits > 1 ? 's' : ''}`;
+    `${s.mode === 'event' ? s.eventName : s.parkName || 'Park ' + s.parkId} · ${s.date} · ${s.credits} credit${s.credits > 1 ? 's' : ''}`;
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
+const saveSettings = s => localStorage.setItem('casia.settings', JSON.stringify(s));
+// Null if the lookup fails; the header then falls back to the park ID.
+const parkName = id => ork('Park/GetParkShortInfo', { ParkId: id }).then(d => (d.ParkInfo || {}).ParkName || null, () => null);
 
 // ---------- login & PM re-auth ----------
 
@@ -68,6 +71,13 @@ $id('login-form').onsubmit = async e => {
     savePm({ Token: p.Token, MundaneId: p.MundaneId, UserName: p.UserName, Persona: p.Persona, KingdomId: p.KingdomId, ParkId: p.ParkId });
     f.reset();
     msg('login-msg');
+    const auths = await ork('Authorization/GetAuthorizations', { MundaneId: p.MundaneId }).then(d => Object.values(d.Authorizations || {}), () => []);
+    const parkId = CasiaMatch.officerPark(auths, p.ParkId);
+    if (parkId) {
+      saveSettings({ mode: 'park', parkId, parkName: await parkName(parkId), date: today(), credits: 1 });
+      addLog('setup', null, `park ${parkId} ${today()} (park officer default)`);
+      return startKiosk();
+    }
     settings() ? startKiosk() : openSetup();
   } catch (err) {
     msg('login-msg', 'Login failed: ' + errText(err));
@@ -146,21 +156,22 @@ setupForm.detailId.onchange = () => {
   setupForm.date.value = setupForm.detailId.selectedOptions[0].textContent.slice(0, 10);
 };
 
-setupForm.onsubmit = e => {
+setupForm.onsubmit = async e => {
   e.preventDefault();
   const f = setupForm;
   const mode = f.mode.value;
   if (mode === 'event' && !f.detailId.value) return msg('setup-msg', 'Choose an event and occurrence.');
   if (mode === 'park' && !f.parkId.value) return msg('setup-msg', 'Enter the park ID.');
-  localStorage.setItem('casia.settings', JSON.stringify({
+  saveSettings({
     mode,
     parkId: Number(f.parkId.value),
+    parkName: mode === 'park' ? await parkName(Number(f.parkId.value)) : null,
     eventId: Number(f.eventId.value) || null,
     eventName: f.eventId.value ? f.eventId.selectedOptions[0].textContent : null,
     detailId: Number(f.detailId.value) || null,
     date: f.date.value,
     credits: Number(f.credits.value),
-  }));
+  });
   addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}`);
   startKiosk();
 };
