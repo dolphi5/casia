@@ -386,13 +386,17 @@ async function maintAction(label, fn) {
   await renderHistory();
 }
 
+// The occurrence/date picked above the history table, falling back to the current setup.
+const viewDetail = (s = settings()) => Number($id('m-detail').value) || s.detailId;
+const viewDate = (s = settings()) => $id('m-date').value || s.date;
+
 async function renderHistory() {
   const s = settings();
   historyRows = [];
   picked.clear();
   drawHistory();
   try {
-    historyRows = await attendanceRows(s, Number($id('m-detail').value) || s.detailId, $id('m-date').value || s.date);
+    historyRows = await attendanceRows(s, viewDetail(s), viewDate(s));
     drawHistory();
     msg('maint-msg', historyRows.length ? '' : 'No attendance recorded.');
   } catch (err) { msg('maint-msg', 'Could not load attendance: ' + errText(err)); }
@@ -449,9 +453,10 @@ async function editRow(tr, a) {
   const term = el('input', null, { type: 'search', value: a.Persona, placeholder: 'Search persona, press Enter' });
   const who = el('select');
   who.append(el('option', a.Persona, { value: String(a.MundaneId) }));
+  let results = [];
   term.onchange = async () => {
     if (term.value.trim().length < 2) return;
-    const results = await jsork.searchservice.searchPlayer(term.value.trim()).catch(() => []);
+    results = await jsork.searchservice.searchPlayer(term.value.trim()).catch(() => []);
     who.replaceChildren(el('option', `${a.Persona} (unchanged)`, { value: String(a.MundaneId) }),
       ...results.filter(r => String(r.MundaneId) !== String(a.MundaneId))
         .map(r => el('option', `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}`, { value: String(r.MundaneId) })));
@@ -466,9 +471,16 @@ async function editRow(tr, a) {
   save.onclick = () => {
     if (!who.value || !cls.value || !(Number(cr.value) > 0) || !date.value) return msg('maint-msg', 'Each field needs a value.');
     const c = { MundaneId: Number(who.value), ClassId: Number(cls.value), Credits: Number(cr.value), Date: date.value };
+    const persona = (results.find(r => String(r.MundaneId) === who.value) || a).Persona;
+    const what = `${persona}, ${cls.selectedOptions[0].textContent}, ${c.Credits}, ${c.Date}`;
     maintAction('Edit', async () => {
-      await setAttendance(a, c);
-      addLog('attendance-edited', a, `${a.AttendanceId} → ${who.selectedOptions[0].textContent}, ${cls.selectedOptions[0].textContent}, ${c.Credits}, ${c.Date}`);
+      try {
+        await setAttendance(a, c);
+      } catch (err) {
+        if (!(await readdDeleted(a, c, persona, what))) throw err;
+        return;
+      }
+      addLog('attendance-edited', a, `${a.AttendanceId} → ${what}`);
     });
   };
   const cancel = el('button', 'Cancel', { className: 'secondary' });
@@ -477,6 +489,20 @@ async function editRow(tr, a) {
   whoCell.append(term, who);
   tr.replaceChildren(el('td'), whoCell, ...[cls, cr, date].map(x => el('td').appendChild(x).parentNode), el('td'),
     el('td').appendChild(save).parentNode, el('td').appendChild(cancel).parentNode);
+}
+
+// After a failed edit: if ORK no longer has the record (deleted elsewhere), offer to add it again as a new record.
+// Returns false when the record still exists, so the caller reports the original error.
+async function readdDeleted(a, c, persona, what) {
+  const s = settings();
+  const rows = await attendanceRows(s, viewDetail(s), viewDate(s));
+  if (rows.some(x => String(x.AttendanceId) === String(a.AttendanceId))) return false;
+  const target = s.mode === 'event' || c.Date === viewDate(s) ? rows : await attendanceRows(s, viewDetail(s), c.Date);
+  if (target.some(x => Number(x.MundaneId) === c.MundaneId)) throw new Error(`this record was deleted in ORK, and ${persona} already has attendance there.`);
+  if (!confirm(`This attendance record was deleted in ORK.\n\nAdd it again as a NEW record?\n\n${what}`)) throw new Error('this record was deleted in ORK; it was not added again.');
+  await addAttendance({ MundaneId: c.MundaneId, Persona: persona }, c.ClassId, c.Credits, { ...s, date: c.Date, detailId: viewDetail(s) });
+  addLog('attendance-readded', { MundaneId: c.MundaneId, Persona: persona }, `was ${a.AttendanceId} → ${what}`);
+  return true;
 }
 
 function renderPicked() {
