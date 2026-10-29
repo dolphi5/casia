@@ -27,4 +27,16 @@ $e = casia_log_entry(['type' => ' sign-in ', 'persona' => ['x'], 'mundaneId' => 
 check($e['type'] === 'sign-in' && $e['persona'] === '' && $e['mundaneId'] === 42, 'log entry: trimmed, non-text dropped');
 check($e['officerId'] === 7 && $e['at'] === 'T', 'log entry: server sets officer id and time, not the device');
 check(mb_strlen($e['detail']) === 500, 'log entry: detail capped');
+
+$l = casia_link_from_setup(['mode' => 'park', 'parkId' => '12', 'date' => '2026-10-31', 'credits' => 1, 'label' => ' Ethereal Tides '], 7, 'T');
+check(is_array($l) && $l['officerId'] === 7 && $l['setup']['parkId'] === 12 && $l['label'] === 'Ethereal Tides', 'link: park setup kept');
+check($l['expires'] === strtotime('2026-11-01 23:59:59'), 'link: park day open until end of next day');
+$l = casia_link_from_setup(['mode' => 'event', 'eventId' => 3, 'detailId' => 9, 'date' => '2026-10-31', 'credits' => 2], 7, 'T');
+check($l['expires'] === strtotime('2026-11-03 23:59:59'), 'link: event open three days past its start');
+check(is_string(casia_link_from_setup(['mode' => 'event', 'eventId' => 3, 'date' => '2026-10-31', 'credits' => 1], 7, 'T')), 'link: event needs an occurrence');
+check(is_string(casia_link_from_setup(['mode' => 'park', 'parkId' => 12, 'date' => '../x', 'credits' => 1], 7, 'T')), 'link: bad date refused');
+check(is_string(casia_link_from_setup(['mode' => 'park', 'parkId' => 12, 'date' => '2026-10-31', 'credits' => 11], 7, 'T')), 'link: credits capped');
+$r = casia_signin_request(['mundaneId' => '42', 'persona' => ' Bayrd ', 'classId' => 3, 'className' => ['x']], 'T');
+check(is_array($r) && $r['mundaneId'] === 42 && $r['persona'] === 'Bayrd' && $r['className'] === '', 'request: cleaned');
+check(is_string(casia_signin_request(['mundaneId' => 42, 'persona' => 'Bayrd'], 'T')), 'request: needs a class');
 echo "ok\n";

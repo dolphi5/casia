@@ -54,3 +54,33 @@ function casia_log_entry($e, $userId, $officer, $now) {
     'detail' => $text($e['detail'] ?? '', 500),
   ];
 }
+
+// A self sign-in link for one setup, as stored by signin.php; returns an error string for a bad setup.
+// Open until the end of the setup day plus one day (park) or three (an event's later days), server time.
+function casia_link_from_setup($s, $userId, $now) {
+  if (!is_array($s) || !in_array($s['mode'] ?? '', ['park', 'event'], true)) return 'Setup must be a park day or an event.';
+  $date = is_string($s['date'] ?? null) ? $s['date'] : '';
+  if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) return 'Setup has no valid date.';
+  $credits = (int)($s['credits'] ?? 0);
+  if ($credits < 1 || $credits > 10) return 'Credits must be 1 to 10.';
+  $event = $s['mode'] === 'event';
+  $setup = ['mode' => $s['mode'], 'parkId' => (int)($s['parkId'] ?? 0), 'eventId' => (int)($s['eventId'] ?? 0),
+    'detailId' => (int)($s['detailId'] ?? 0), 'date' => $date, 'credits' => $credits];
+  if ($event ? $setup['detailId'] <= 0 : $setup['parkId'] <= 0) return 'Setup has no ' . ($event ? 'event occurrence.' : 'park.');
+  return [
+    'officerId' => $userId,
+    'created' => $now,
+    'expires' => strtotime($date . ' 23:59:59') + ($event ? 3 : 1) * 86400,
+    'label' => mb_substr(trim(is_scalar($s['label'] ?? null) ? (string)$s['label'] : ''), 0, 200),
+    'setup' => $setup,
+    'closed' => false,
+  ];
+}
+
+// One player's sign-in request from a link, as stored; returns an error string if it isn't usable.
+function casia_signin_request($in, $now) {
+  $text = fn($v) => mb_substr(trim(is_scalar($v) ? (string)$v : ''), 0, 100);
+  $r = ['at' => $now, 'mundaneId' => (int)($in['mundaneId'] ?? 0), 'persona' => $text($in['persona'] ?? ''),
+    'classId' => (int)($in['classId'] ?? 0), 'className' => $text($in['className'] ?? '')];
+  return $r['mundaneId'] > 0 && $r['classId'] > 0 && $r['persona'] !== '' ? $r : 'Pick your name and a class.';
+}

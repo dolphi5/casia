@@ -6,6 +6,10 @@ Kiosk sign-in for Amtgard park days and events. A static page that talks to the 
 
 `log.php` appends every device's log entries to `casia-log.jsonl` one folder above the web root (created on first write, so each site — test and live — has its own). Officers only, same ORK check as `waiver.php`. Devices queue entries while offline and send them later.
 
+## Self sign-in links
+
+`signin.php` keeps self sign-in links in `casia-signin/` one folder above the web root (created on the first link). Players can only read a link's title and add one request per player (500 per link); everything else needs an officer's ORK session.
+
 ## Jotform key (server setup, once)
 
 Create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it):
@@ -34,6 +38,7 @@ Test: `node test.mjs` and `php test-waiver.php`
    - Then pick a class → attendance added → reset after 5 s.
    - "I'm new" creates the ORK player in the PM's park. They set a password with ORK's "Forgot password".
 4. Maintenance (re-enter the PM password): attendance history with Remove, this device's log, Setup, Log out.
+5. Self sign-in (replaces the Google Form): Maintenance → "Make a link for the current setup" gives a `?join=` link, open until the end of the next day (park day) or three days past the start (event). Players search their name and pick a class on their own phone; nothing reaches the ORK. With Setup on the same park day or occurrence, the officer taps "Load requests" (fills Bulk add with the ORK name and waiver flag), then "Add all to ORK".
 
 ## First-run checklist (not verifiable without a PM login)
 

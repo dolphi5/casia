@@ -78,11 +78,12 @@ async function flushLog() {
   if (sent) flushLog(); // more may have queued meanwhile
 }
 
+const configText = s => `${s.mode === 'event' ? s.eventName : s.parkName || 'Park ' + s.parkId} · ${s.date} · ${s.credits} credit${s.credits > 1 ? 's' : ''}`;
+
 function renderConfigLabel() {
   const s = settings();
   document.body.className = 'mode-' + (s ? s.mode : 'park');
-  $id('config-label').textContent = !s ? '' :
-    `${s.mode === 'event' ? s.eventName : s.parkName || 'Park ' + s.parkId} · ${s.date} · ${s.credits} credit${s.credits > 1 ? 's' : ''}`;
+  $id('config-label').textContent = s ? configText(s) : '';
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -322,13 +323,18 @@ $id('search-form').onsubmit = guard(async e => {
   const results = await jsork.searchservice.searchPlayer(term);
   if (e.target.term.value.trim() !== term) return; // a newer search is on its way
   msg('kiosk-msg', results.length ? '' : 'No one found. Try another spelling, or tap "I\'m new".');
-  $id('results').replaceChildren(...results.map(r => {
-    const b = el('button', r.Persona || r.UserName);
-    b.append(el('small', `${r.ParkName || ''} · ${r.KAbbr || ''}`));
-    b.onclick = guard(() => pick(r.MundaneId));
-    return el('li', null).appendChild(b).parentNode;
-  }));
+  $id('results').replaceChildren(...results.map(r => playerChoice(r, guard(() => pick(r.MundaneId)))));
 });
+
+// Big tap targets for the search results and class lists (kiosk and self sign-in).
+function choice(text, small, onclick) {
+  const b = el('button', text);
+  b.append(el('small', small));
+  b.onclick = onclick;
+  return el('li', null).appendChild(b).parentNode;
+}
+const playerChoice = (r, onclick) => choice(r.Persona || r.UserName, `${r.ParkName || ''} · ${r.KAbbr || ''}`, onclick);
+const classChoice = (c, onclick) => choice(c.ClassName, `Level ${jsork._priv.levelForCredits(c.total)} · ${c.total} credits`, onclick);
 
 // Type-ahead: search a moment after the player stops typing.
 let searchTimer;
@@ -389,7 +395,8 @@ $id('btn-waiver-done').onclick = guard(() => checkWaiver(current, true));
 
 const playerClasses = async mundaneId => {
   const d = await ork('Player/GetPlayerClasses', { MundaneId: mundaneId });
-  return Array.isArray(d.Classes) ? d.Classes : Object.values(d.Classes || {});
+  return (Array.isArray(d.Classes) ? d.Classes : Object.values(d.Classes || {}))
+    .map(c => ({ ...c, total: (Number(c.Credits) || 0) + (Number(c.Reconciled) || 0) }));
 };
 
 // Adds one attendance row for the current setup (park day or event occurrence).
@@ -400,15 +407,9 @@ function addAttendance(p, classId, credits, s = settings()) {
 }
 
 async function showClasses(p) {
-  const classes = (await playerClasses(p.MundaneId))
-    .map(c => ({ ...c, total: (Number(c.Credits) || 0) + (Number(c.Reconciled) || 0) }));
+  const classes = await playerClasses(p.MundaneId);
   for (const w of document.querySelectorAll('#k-class .who')) w.textContent = p.Persona;
-  $id('classes').replaceChildren(...classes.map(c => {
-    const b = el('button', c.ClassName);
-    b.append(el('small', `Level ${jsork._priv.levelForCredits(c.total)} · ${c.total} credits`));
-    b.onclick = guard(() => submit(p, c));
-    return el('li', null).appendChild(b).parentNode;
-  }));
+  $id('classes').replaceChildren(...classes.map(c => classChoice(c, guard(() => submit(p, c)))));
   kioskStep('k-class');
 }
 
@@ -456,6 +457,7 @@ $id('new-form').onsubmit = guard(async e => {
 
 // CASIA title is the home button: back to the kiosk (or start it over), or Setup/login if there's no kiosk yet.
 document.querySelector('.menu h1 button').onclick = () => {
+  if (joinCode) return; // a player's own phone stays on the sign-in link
   if (!pm()) return show('login');
   settings() ? startKiosk() : openSetup();
 };
@@ -474,6 +476,7 @@ async function openMaint() {
   renderLog();
   flushLog();
   renderServerLog();
+  renderLinks();
   await loadAwardCtx();
   showPanel('p-credits');
   await renderHistory();
@@ -951,6 +954,149 @@ async function renderServerLog() {
 }
 $id('btn-s-log').onclick = renderServerLog;
 
+// ---------- self sign-in links (signin.php) ----------
+// Players open ?join=CODE on their own phone and ask to be signed in; nothing reaches the ORK until an officer
+// loads the requests into Bulk add here. The phone never has an officer token.
+
+const joinCode = new URLSearchParams(location.search).get('join');
+const joinUrl = code => location.origin + location.pathname + '?join=' + code;
+
+async function signin(body) {
+  const r = await fetch('signin.php', { method: 'POST', body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({ error: `signin.php: HTTP ${r.status}` }));
+  if (d.error) throw new Error(d.error);
+  return d;
+}
+
+function joinStep(id) {
+  for (const d of document.querySelectorAll('#join > div')) d.hidden = d.id !== id;
+  msg('join-msg');
+}
+
+async function startJoin() {
+  show('join');
+  joinStep('');
+  msg('join-msg', 'Loading…');
+  try {
+    $id('j-title').textContent = 'Sign in: ' + (await signin({ action: 'info', code: joinCode })).label;
+    joinAgain();
+  } catch (err) { msg('join-msg', errText(err)); }
+}
+
+function joinAgain() {
+  $id('j-search-form').reset();
+  $id('j-results').replaceChildren();
+  joinStep('j-search');
+}
+$id('j-again').onclick = joinAgain;
+$id('j-back').onclick = joinAgain;
+
+$id('j-search-form').onsubmit = async e => {
+  e.preventDefault();
+  const term = e.target.term.value.trim();
+  msg('join-msg', 'Searching…');
+  try {
+    const results = await jsork.searchservice.searchPlayer(term);
+    msg('join-msg', results.length ? '' : 'No one found. Try another spelling. New to Amtgard? Please see an officer.');
+    $id('j-results').replaceChildren(...results.map(r => playerChoice(r, () => joinClasses(r))));
+  } catch (err) { msg('join-msg', 'Search failed: ' + errText(err)); }
+};
+
+async function joinClasses(r) {
+  msg('join-msg', 'Loading your classes…');
+  try {
+    const classes = await playerClasses(r.MundaneId);
+    $id('j-who').textContent = r.Persona;
+    $id('j-classes').replaceChildren(...classes.map(c => classChoice(c, () => joinSend(r, c))));
+    joinStep('j-class');
+  } catch (err) { msg('join-msg', 'Could not load your classes: ' + errText(err)); }
+}
+
+async function joinSend(r, c) {
+  const buttons = $id('j-classes').querySelectorAll('button');
+  for (const b of buttons) b.disabled = true;
+  msg('join-msg', 'Sending…');
+  try {
+    const d = await signin({ action: 'request', code: joinCode, mundaneId: r.MundaneId, persona: r.Persona, classId: c.ClassId, className: c.ClassName });
+    $id('j-done-text').textContent = d.already ? `${r.Persona}, you've already asked to be signed in.` : `Thanks, ${r.Persona}! An officer will add your ${c.ClassName} credit.`;
+    joinStep('j-done');
+  } catch (err) {
+    msg('join-msg', 'Could not send: ' + errText(err));
+    for (const b of buttons) b.disabled = false;
+  }
+}
+
+// Maintenance: this officer's open links, newest-closing first.
+async function renderLinks() {
+  try {
+    const { links } = await signin({ action: 'mine', token: pm().Token });
+    $id('l-rows').replaceChildren(...links.map(linkRow));
+    msg('link-msg', links.length ? '' : 'No open sign-in links.');
+  } catch (err) { msg('link-msg', 'Could not load sign-in links: ' + errText(err)); }
+}
+
+function linkRow(l) {
+  const tr = el('tr');
+  tr.append(el('td', l.label), el('td', new Date(l.expires * 1000).toLocaleString()), el('td', String(l.count)));
+  const copy = el('button', 'Copy link');
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(joinUrl(l.code)); msg('link-msg', 'Copied: ' + joinUrl(l.code)); }
+    catch { prompt('Copy this link:', joinUrl(l.code)); }
+  };
+  const load = el('button', 'Load requests');
+  load.onclick = () => loadRequests(l);
+  const close = el('button', 'Close', { className: 'secondary' });
+  close.onclick = async () => {
+    if (!confirm(`Close the sign-in link for ${l.label}? Players can't use it after this.`)) return;
+    try { await signin({ action: 'close', token: pm().Token, code: l.code }); } catch (err) { return msg('link-msg', 'Close failed: ' + errText(err)); }
+    renderLinks();
+  };
+  tr.append(...[copy, load, close].map(b => el('td').appendChild(b).parentNode));
+  return tr;
+}
+
+$id('btn-link-new').onclick = async () => {
+  const s = settings();
+  try {
+    const d = await signin({ action: 'create', token: pm().Token, setup: { ...s, label: configText(s) } });
+    addLog('link-created', null, `${configText(s)} until ${new Date(d.expires * 1000).toLocaleString()}`);
+    await renderLinks();
+    try { await navigator.clipboard.writeText(joinUrl(d.code)); msg('link-msg', 'Link made and copied: ' + joinUrl(d.code)); }
+    catch { msg('link-msg', 'Link made: ' + joinUrl(d.code)); }
+  } catch (err) { msg('link-msg', 'Could not make a link: ' + errText(err)); }
+};
+
+// Bulk add credits the current setup, so a link's requests load only while Setup matches the link.
+const setupKey = s => s.mode === 'event' ? 'event ' + s.detailId : `park ${s.parkId} ${s.date}`;
+
+async function loadRequests(l) {
+  const s = settings();
+  if (setupKey(l.setup) !== setupKey(s)) return msg('link-msg', `That link is for ${l.label}. Change Setup to it first.`);
+  try {
+    const { requests } = await signin({ action: 'requests', token: pm().Token, code: l.code });
+    if (!requests.length) return msg('link-msg', 'No requests on that link yet.');
+    await allClasses();
+    bulk = [];
+    for (const [i, q] of requests.entries()) {
+      msg('link-msg', `Checking ${i + 1} of ${requests.length}…`);
+      // The ORK record, not the phone's word, supplies the name and waiver flag shown in the table.
+      const p = await jsork.player.getInfo(q.mundaneId).catch(() => null);
+      bulk.push({
+        line: { persona: q.persona, className: q.className },
+        results: p && p.Persona ? [{ ...p, MundaneId: q.mundaneId }] : [],
+        mundaneId: p && p.Persona ? String(q.mundaneId) : '',
+        classId: String((classList.find(c => Number(c.ClassId) === Number(q.classId)) || {}).ClassId || ''),
+        credits: l.setup.credits,
+        status: '',
+      });
+    }
+    renderBulk();
+    msg('link-msg');
+    msg('bulk-msg', `${requests.length} request${requests.length > 1 ? 's' : ''} loaded from the link. Check each row, then Add all.`);
+    $id('b-table').scrollIntoView({ behavior: 'smooth' });
+  } catch (err) { msg('link-msg', 'Could not load requests: ' + errText(err)); }
+}
+
 // ---------- boot ----------
 
 // The test site writes to the real ORK too, so make it impossible to mistake for production.
@@ -960,6 +1106,7 @@ if (location.hostname.startsWith('test.')) {
 }
 
 (async function boot() {
+  if (joinCode) return startJoin();
   const p = pm();
   if (!p) return show('login');
   // WhoAmI only returns a UserId for a live session. If ORK can't be reached, keep the login and carry on.

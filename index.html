@@ -103,6 +103,28 @@
     <p class="msg" id="kiosk-msg"></p>
   </section>
 
+  <section id="join" hidden>
+    <h2 id="j-title">Sign in</h2>
+    <div id="j-search" hidden>
+      <form id="j-search-form">
+        <input name="term" placeholder="Your Amtgard name" autocomplete="off" minlength="2" required>
+        <button>Search</button>
+      </form>
+      <ul id="j-results" class="choices"></ul>
+    </div>
+    <div id="j-class" hidden>
+      <h3>Which class, <span id="j-who"></span>?</h3>
+      <ul id="j-classes" class="choices"></ul>
+      <button type="button" id="j-back" class="secondary">Back</button>
+    </div>
+    <div id="j-done" hidden>
+      <h3 id="j-done-text"></h3>
+      <p>No Polaris waiver yet? <a href="https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver" target="_blank" rel="noopener">Sign it here</a> so the officer can add your credit.</p>
+      <button type="button" id="j-again">Sign in someone else</button>
+    </div>
+    <p class="msg" id="join-msg"></p>
+  </section>
+
   <section id="maint" hidden>
     <h2>Maintenance</h2>
     <p>
@@ -133,6 +155,14 @@
         <button id="btn-m-remove" class="secondary">Remove selected</button>
       </div>
       <p class="msg" id="maint-msg"></p>
+      <h3>Self sign-in links</h3>
+      <p>Players open the link on their own phone and ask to be signed in. Nothing reaches the ORK until you load the requests into Bulk add and Add all.</p>
+      <button id="btn-link-new">Make a link for the current setup</button>
+      <table>
+        <thead><tr><th>For</th><th>Open until</th><th>Requests</th><th></th><th></th><th></th></tr></thead>
+        <tbody id="l-rows"></tbody>
+      </table>
+      <p class="msg" id="link-msg"></p>
       <h3>Bulk add</h3>
       <p>Adds to the current setup shown in the title bar. One player per line: <code>Persona,Class</code> or <code>Persona,Class,Credits</code>.</p>
       <label>List <textarea id="b-text" rows="6" placeholder="Kismit,Healer"></textarea></label>
