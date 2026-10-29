@@ -8,12 +8,19 @@ function reply($code, $body) {
   exit;
 }
 
+// Last non-JSON reply, so errors can say what actually came back (HTTP status / curl error).
+$GLOBALS['casia_last_fail'] = '';
+
 function get_json($url) {
   $ch = curl_init($url);
   curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20]);
   $body = curl_exec($ch);
+  $json = json_decode((string)$body, true);
+  if (!is_array($json)) {
+    $GLOBALS['casia_last_fail'] = 'HTTP ' . curl_getinfo($ch, CURLINFO_RESPONSE_CODE) . (curl_errno($ch) ? ', ' . curl_error($ch) : '');
+  }
   curl_close($ch);
-  return json_decode((string)$body, true);
+  return $json;
 }
 
 function ork($call, $request) {
@@ -27,7 +34,7 @@ function casia_require_officer() {
   if (!is_array($in) || empty($in['token'])) reply(401, ['error' => 'Not signed in to the ORK.']);
   $me = ork('Authorization/WhoAmI', ['Token' => (string)$in['token']]);
   $userId = (int)($me['UserId'] ?? 0);
-  if ($userId <= 0) reply(401, ['error' => 'ORK session not accepted: ' . ($me['Status']['Error'] ?? $me['Status']['Detail'] ?? 'no reply from the ORK')]);
+  if ($userId <= 0) reply(401, ['error' => 'ORK session not accepted: ' . ($me['Status']['Error'] ?? $me['Status']['Detail'] ?? 'no reply from the ORK (' . $GLOBALS['casia_last_fail'] . ')')]);
   $auth = ork('Authorization/GetAuthorizations', ['MundaneId' => $userId]);
   if (empty($auth['Authorizations'])) reply(403, ['error' => 'This ORK account has no officer authorization.']);
   return [$in, $userId];
