@@ -2,6 +2,8 @@
 //     https://github.com/kenwalker/jsork
 //     (c) 2017 Ken Walker
 //     jsork may be freely distributed under the MIT license.
+//     CASIA patch: .fail(reject) added to park.createPlayer, kingdom.getEvents and event.addAttendance so a dropped
+//     request errors instead of hanging. Re-apply if this file is replaced.
 
 (function() {
 
@@ -742,7 +744,7 @@
   };
 
   jsork.park.createPlayer = function(parkID, userName, givenName, surname, persona, email, waivered) {
-    var promise = new Promise(function(resolve) {
+    var promise = new Promise(function(resolve, reject) {
       $.getJSON(ork + '?request=',
         {
           call: 'Player/CreatePlayer',
@@ -764,7 +766,9 @@
           } else {
             resolve(data);
           }
-        });
+        }).fail(function (error, textStatus) {
+        reject(textStatus);
+      });
     });
     return promise;
   };
@@ -1213,7 +1217,7 @@
   };
 
   jsork.kingdom.getEvents = function(kingdomId) {
-    var promise = new Promise(function(resolve) {
+    var promise = new Promise(function(resolve, reject) {
       var request =
           {
             KingdomId: kingdomId
@@ -1229,7 +1233,9 @@
           } else {
             resolve([]);
           }
-        });
+        }).fail(function (error, textStatus) {
+        reject(textStatus);
+      });
     });
     return promise;
   };
@@ -1351,7 +1357,9 @@
           } else {
                       reject(data);
           }
-        });
+        }).fail(function (error, textStatus) {
+        reject(textStatus);
+      });
     });
     return promise;
   };

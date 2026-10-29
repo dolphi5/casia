@@ -5,6 +5,9 @@ const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
 const RESET_MS = 5000;
 
+// jsork sets this only on login; a reopened tab skips login, and without it a stalled request never fails.
+$.ajaxSetup({ timeout: 20000 });
+
 const $id = id => document.getElementById(id);
 const settings = () => JSON.parse(localStorage.getItem('casia.settings') || 'null');
 // Officer login is kept on the device so the kiosk survives a closed tab; boot drops it once ORK says it expired.
@@ -105,7 +108,7 @@ $id('login-form').onsubmit = async e => {
       addLog('setup', null, `park ${parkId} ${today()} (park officer default)`);
       return startKiosk();
     }
-    settings() ? startKiosk() : openSetup();
+    resume();
   } catch (err) {
     msg('login-msg', 'Login failed: ' + errText(err));
   }
@@ -228,6 +231,16 @@ function startKiosk() {
   renderConfigLabel();
   show('kiosk');
   resetKiosk();
+}
+
+// After login or a reopened tab: a park day saved on an earlier day would credit that old date, so move it to today and confirm in Setup.
+function resume() {
+  const s = settings();
+  if (s && s.mode === 'park' && s.date !== today()) {
+    saveSettings({ ...s, date: today() });
+    return openSetup();
+  }
+  s ? startKiosk() : openSetup();
 }
 
 function resetKiosk() {
@@ -482,6 +495,11 @@ function drawHistory() {
   else $id('aw-rows').replaceChildren(...(awardCtx ? shownRows().map(awardRow) : []));
   renderPicked();
 }
+
+for (const th of document.querySelectorAll('th[data-sort]')) {
+  th.onclick = () => { sortDir = sortKey === th.dataset.sort ? -sortDir : 1; sortKey = th.dataset.sort; drawHistory(); };
+}
+$id('m-filter').oninput = drawHistory;
 
 // Persona box with type-ahead from ORK search. .player is the chosen player (or the starting one); null until a suggestion is picked.
 let pickerCount = 0;
@@ -906,5 +924,5 @@ if (location.hostname.startsWith('test.')) {
   }
   jsork.TOKEN = p.Token;
   flushLog();
-  settings() ? startKiosk() : openSetup();
+  resume();
 })();
