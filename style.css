@@ -11,7 +11,7 @@ header h1 button { font: inherit; padding: 0; margin: 0; background: none; color
 header #btn-maint { margin-left: auto; }
 header.test-site { background: #b34700; }
 header.test-site::after { content: 'TEST SITE'; margin-left: auto; font-weight: bold; letter-spacing: .1em; }
-main { max-width: 900px; margin: 0 auto; padding: 1rem; }
+main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
 label { display: block; margin: .6rem 0; }
 input, select, textarea { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }
 input[type=radio] { width: auto; }
@@ -36,8 +36,11 @@ th[data-sort] { cursor: pointer; user-select: none; }
 th[aria-sort=ascending]::after { content: ' ▲'; }
 th[aria-sort=descending]::after { content: ' ▼'; }
 .inline label { display: inline-block; margin-right: 1rem; }
-.award-line td { border-bottom: 2px solid #ccc; padding-bottom: .5rem; }
-.award-line td > *, .award-line .picker input { width: auto; margin: .1rem .3rem .1rem 0; }
-.award-line input[type=number] { width: 4.5em; }
-.award-line small { opacity: .75; }
+/* Maintenance: Credits/Awards blade on the left, stacked on top on narrow screens. */
+.blade-layout { display: grid; grid-template-columns: 8.5rem 1fr; gap: 1rem; align-items: start; }
+.blade { position: sticky; top: .5rem; display: flex; flex-direction: column; }
+.blade button { margin: 0 0 .4rem; background: #8a8a8a; text-align: left; }
+.blade button[aria-current] { background: #23395b; }
+@media (max-width: 640px) { .blade-layout { grid-template-columns: 1fr; } .blade { position: static; flex-direction: row; gap: .4rem; } }
+.blade-layout > div { min-width: 0; overflow-x: auto; }
 body.mode-park .event-only, body.mode-event .park-only { display: none; }

@@ -383,6 +383,7 @@ async function openMaint() {
   if (s.mode === 'event') await loadOccurrences($id('m-detail'), s.eventId, s.detailId);
   renderLog();
   await loadAwardCtx();
+  showPanel('p-credits');
   await renderHistory();
 }
 
@@ -444,13 +445,14 @@ function drawHistory() {
   for (const th of document.querySelectorAll('#m-table th[data-sort]')) {
     th.ariaSort = th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none';
   }
-  $id('m-rows').replaceChildren(...shownRows().flatMap(a => [historyRow(a), awardRow(a)]));
+  $id('m-rows').replaceChildren(...shownRows().map(historyRow));
   renderPicked();
 }
 
 // Persona box with type-ahead from ORK search. .player is the chosen player (or the starting one); null until a suggestion is picked.
 let pickerCount = 0;
-function playerPicker(start = null) {
+// onPick runs whenever the chosen player changes (picked, cleared or typed over).
+function playerPicker(start = null, onPick = () => {}) {
   const label = r => `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}`.trim();
   const list = el('datalist', null, { id: 'picker-' + ++pickerCount });
   const input = el('input', null, { type: 'search', value: start ? start.Persona : '', placeholder: 'Type a persona…', autocomplete: 'off' });
@@ -459,8 +461,8 @@ function playerPicker(start = null) {
   let found = [], timer;
   input.oninput = () => {
     const hit = found.find(r => label(r) === input.value);
-    if (hit) { input.player = hit; input.value = hit.Persona; return; }
-    input.player = null;
+    if (hit) { input.player = hit; input.value = hit.Persona; return onPick(); }
+    if (input.player) { input.player = null; onPick(); }
     clearTimeout(timer);
     const term = input.value.trim();
     if (term.length < 2) return;
@@ -474,6 +476,7 @@ function playerPicker(start = null) {
   const wrap = el('span', null, { className: 'picker' });
   wrap.append(input, list);
   Object.defineProperty(wrap, 'player', { get: () => input.player });
+  wrap.clear = () => { input.value = ''; input.player = null; list.replaceChildren(); };
   return wrap;
 }
 
@@ -499,81 +502,6 @@ async function loadAwardCtx() {
   }
   playerAwards.clear();
 }
-
-// The player's home park: the park report calls it FromParkId; the event report's ParkId is the player's park.
-const homePark = a => 'FromParkId' in a ? a.FromParkId : a.ParkId;
-
-// A blank award line under each attendance row; read-only when the officer can't give this player awards.
-function awardRow(a) {
-  const tr = el('tr', null, { className: 'award-line' });
-  const cell = el('td', null, { colSpan: 8 });
-  tr.append(el('td'), cell);
-  if (!awardCtx) {
-    cell.append(el('small', 'Awards could not be loaded; reopen Maintenance to retry.'));
-    return tr;
-  }
-  if (!CasiaMatch.canAward(awardCtx.auths, homePark(a), awardCtx.kingdomParks)) {
-    cell.append(el('small', `Awards for ${a.Persona} are entered by their own park or kingdom officers.`));
-    return tr;
-  }
-  const award = el('select', null, { title: 'Award' });
-  award.append(el('option', '— award —', { value: '' }),
-    ...awardCtx.awards.map(w => el('option', w.KingdomAwardName, { value: String(w.KingdomAwardId) })));
-  const rank = el('input', null, { type: 'number', min: 1, max: 10, placeholder: 'Level', title: 'Level' });
-  const date = el('input', null, { type: 'date', value: a.Date, title: 'Date given' });
-  const saved = JSON.parse(localStorage.getItem('casia.givenBy') || 'null');
-  const givenBy = playerPicker(saved);
-  givenBy.querySelector('input').placeholder = 'Given by…';
-  const note = el('input', null, { placeholder: 'Note', title: 'Note' });
-  const give = el('button', 'Give award');
-  const status = el('small');
-  const chosen = () => awardCtx.awards.find(w => String(w.KingdomAwardId) === award.value);
-  award.onchange = async () => {
-    const w = chosen();
-    rank.value = '';
-    if (!w || Number(w.IsLadder) !== 1) return;
-    if (!playerAwards.has(a.MundaneId)) {
-      playerAwards.set(a.MundaneId, ork('Player/AwardsForPlayer', { MundaneId: a.MundaneId }).then(d => Object.values(d.Awards || {})));
-    }
-    const has = await playerAwards.get(a.MundaneId).catch(() => null);
-    if (has && chosen() === w) rank.value = CasiaMatch.nextRank(has, w.AwardId);
-  };
-  give.onclick = async () => {
-    const w = chosen();
-    if (!w) return msg('maint-msg', 'Choose an award.');
-    if (!givenBy.player) return msg('maint-msg', 'Pick who gave the award from the suggestions.');
-    if (!date.value) return msg('maint-msg', 'Enter the date the award was given.');
-    const s = settings();
-    const what = `${w.KingdomAwardName}${rank.value ? ' ' + rank.value : ''} on ${date.value}, given by ${givenBy.player.Persona}`;
-    give.disabled = true;
-    try {
-      const d = await ork('Player/AddAward', {
-        Token: jsork.TOKEN, RecipientId: a.MundaneId, KingdomAwardId: w.KingdomAwardId, Rank: Number(rank.value) || 0,
-        Date: date.value, GivenById: givenBy.player.MundaneId, Note: note.value.trim(),
-        ParkId: s.mode === 'park' ? s.parkId : 0, EventId: s.mode === 'event' ? s.eventId : 0,
-      }, 'POST');
-      if (!ok(d)) throw d;
-      localStorage.setItem('casia.givenBy', JSON.stringify({ MundaneId: givenBy.player.MundaneId, Persona: givenBy.player.Persona }));
-      playerAwards.delete(a.MundaneId);
-      addLog('award-given', a, what);
-      renderLog();
-      status.textContent = 'Given: ' + what;
-      award.value = rank.value = note.value = '';
-      msg('maint-msg');
-    } catch (err) {
-      msg('maint-msg', `Award for ${a.Persona} failed: ${errText(err)}`);
-    } finally {
-      give.disabled = false;
-    }
-  };
-  cell.append(award, rank, date, givenBy, note, give, status);
-  return tr;
-}
-
-for (const th of document.querySelectorAll('#m-table th[data-sort]')) {
-  th.onclick = () => { sortDir = sortKey === th.dataset.sort ? -sortDir : 1; sortKey = th.dataset.sort; drawHistory(); };
-}
-$id('m-filter').oninput = drawHistory;
 
 function historyRow(a) {
   const tr = el('tr');
@@ -653,7 +581,6 @@ function renderPicked() {
 $id('m-all').onchange = () => {
   picked.clear();
   if ($id('m-all').checked) for (const a of shownRows()) picked.add(a.AttendanceId);
-  // Tick in place rather than redraw, so half-typed award lines survive.
   for (const t of $id('m-rows').querySelectorAll('input[type=checkbox]')) t.checked = $id('m-all').checked;
   renderPicked();
 };
@@ -692,6 +619,110 @@ $id('btn-m-remove').onclick = () => {
     addLog('attendance-removed', a, `${a.AttendanceId} ${a.ClassName} ${a.Credits} ${a.Date}`);
   }));
 };
+
+// ---------- awards panel ----------
+
+const awardForm = $id('award-form');
+const awardPlayer = playerPicker(null, () => checkAwardPlayer());
+const awardGivenBy = playerPicker(JSON.parse(localStorage.getItem('casia.givenBy') || 'null'));
+awardGivenBy.querySelector('input').placeholder = 'Who gave it…';
+$id('aw-player').append(awardPlayer);
+$id('aw-givenby').append(awardGivenBy);
+let awardTarget = null; // { player, allowed } for the player picked above
+
+const chosenAward = () => (awardCtx ? awardCtx.awards : []).find(w => String(w.KingdomAwardId) === $id('aw-award').value);
+
+function openAwards() {
+  $id('aw-award').replaceChildren(el('option', '— award —', { value: '' }),
+    ...(awardCtx ? awardCtx.awards : []).map(w => el('option', w.KingdomAwardName, { value: String(w.KingdomAwardId) })));
+  $id('aw-date').value = viewDate();
+  msg('aw-msg', awardCtx ? '' : 'Awards could not be loaded; reopen Maintenance to retry.');
+  renderAwardLog();
+}
+
+// Looks up the picked player's home park; the form only submits for players this officer may give awards to.
+async function checkAwardPlayer() {
+  const p = awardPlayer.player;
+  awardTarget = null;
+  msg('aw-who');
+  if (!p || !awardCtx) return;
+  const info = await jsork.player.getInfo(p.MundaneId).catch(() => null);
+  if (awardPlayer.player !== p) return; // picked someone else meanwhile
+  const allowed = !!info && CasiaMatch.canAward(awardCtx.auths, info.ParkId, awardCtx.kingdomParks);
+  awardTarget = { player: p, allowed };
+  msg('aw-who', allowed ? `${p.Persona} · ${p.ParkName || ''} ${p.KAbbr || ''}` :
+    `Awards for ${p.Persona} are entered by their own park or kingdom officers.`);
+  await fillRank();
+}
+
+// Ladder awards default to the player's highest level of that award + 1.
+async function fillRank() {
+  const w = chosenAward(), t = awardTarget;
+  $id('aw-rank').value = '';
+  if (!w || !t || Number(w.IsLadder) !== 1) return;
+  if (!playerAwards.has(t.player.MundaneId)) {
+    playerAwards.set(t.player.MundaneId, ork('Player/AwardsForPlayer', { MundaneId: t.player.MundaneId }).then(d => Object.values(d.Awards || {})));
+  }
+  const has = await playerAwards.get(t.player.MundaneId).catch(() => null);
+  if (has && chosenAward() === w && awardTarget === t) $id('aw-rank').value = CasiaMatch.nextRank(has, w.AwardId);
+}
+$id('aw-award').onchange = fillRank;
+
+awardForm.onsubmit = async e => {
+  e.preventDefault();
+  const w = chosenAward(), t = awardTarget, by = awardGivenBy.player;
+  if (!t || t.player !== awardPlayer.player) return msg('aw-msg', 'Pick the player from the suggestions.');
+  if (!t.allowed) return msg('aw-msg', `You can't give awards to ${t.player.Persona}.`);
+  if (!w) return msg('aw-msg', 'Choose an award.');
+  if (!by) return msg('aw-msg', 'Pick who gave the award from the suggestions.');
+  const s = settings();
+  const rank = Number($id('aw-rank').value) || 0;
+  const what = `${w.KingdomAwardName}${rank ? ' ' + rank : ''} on ${$id('aw-date').value}, given by ${by.Persona}`;
+  $id('btn-give').disabled = true;
+  try {
+    const d = await ork('Player/AddAward', {
+      Token: jsork.TOKEN, RecipientId: t.player.MundaneId, KingdomAwardId: w.KingdomAwardId, Rank: rank,
+      Date: $id('aw-date').value, GivenById: by.MundaneId, Note: $id('aw-note').value.trim(),
+      ParkId: s.mode === 'park' ? s.parkId : 0, EventId: s.mode === 'event' ? s.eventId : 0,
+    }, 'POST');
+    if (!ok(d)) throw d;
+    localStorage.setItem('casia.givenBy', JSON.stringify({ MundaneId: by.MundaneId, Persona: by.Persona }));
+    playerAwards.delete(t.player.MundaneId);
+    addLog('award-given', t.player, what);
+    renderLog();
+    renderAwardLog();
+    msg('aw-msg', `Given to ${t.player.Persona}: ${what}`);
+    // Ready for the next recipient: keep the award, date and giver.
+    awardPlayer.clear();
+    awardTarget = null;
+    $id('aw-rank').value = $id('aw-note').value = '';
+    msg('aw-who');
+    awardPlayer.querySelector('input').focus();
+  } catch (err) {
+    msg('aw-msg', `Award for ${t.player.Persona} failed: ${errText(err)}`);
+  } finally {
+    $id('btn-give').disabled = false;
+  }
+};
+
+function renderAwardLog() {
+  const log = JSON.parse(localStorage.getItem('casia.log') || '[]').filter(l => l.type === 'award-given').slice(0, 100);
+  $id('aw-log').replaceChildren(...log.map(l => {
+    const tr = el('tr');
+    for (const v of [l.at, l.persona || '', l.detail]) tr.append(el('td', v));
+    return tr;
+  }));
+}
+
+// Left-hand blade: Credits or Awards.
+function showPanel(id) {
+  for (const b of document.querySelectorAll('.blade button')) {
+    if (b.dataset.panel === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    $id(b.dataset.panel).hidden = b.dataset.panel !== id;
+  }
+  if (id === 'p-awards') openAwards();
+}
+for (const b of document.querySelectorAll('.blade button')) b.onclick = () => showPanel(b.dataset.panel);
 
 // ---------- bulk add ----------
 
