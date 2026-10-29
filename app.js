@@ -403,13 +403,15 @@ async function renderHistory() {
 }
 
 const enteredBy = a => a.EnteredBy || a.EnteredById || '';
+// The player's home kingdom: the park report calls it FromKingdomName, the event report KingdomName.
+const kingdom = a => a.FromKingdomName || a.KingdomName || '';
 
 // Rows matching the filter box, in the clicked header's order.
 function shownRows() {
   const f = $id('m-filter').value.trim().toLowerCase();
-  const val = a => sortKey === 'EnteredBy' ? enteredBy(a) : a[sortKey];
+  const val = a => sortKey === 'EnteredBy' ? enteredBy(a) : sortKey === 'Kingdom' ? kingdom(a) : a[sortKey];
   return historyRows
-    .filter(a => !f || [a.Persona, a.ClassName, enteredBy(a)].some(v => String(v).toLowerCase().includes(f)))
+    .filter(a => !f || [a.Persona, kingdom(a), a.ClassName, enteredBy(a)].some(v => String(v).toLowerCase().includes(f)))
     .sort((x, y) => sortDir * (sortKey === 'Credits' ? x.Credits - y.Credits : String(val(x)).localeCompare(String(val(y)))));
 }
 
@@ -431,7 +433,7 @@ function historyRow(a) {
   const tick = el('input', null, { type: 'checkbox', checked: picked.has(a.AttendanceId), title: 'Select' });
   tick.onchange = () => { tick.checked ? picked.add(a.AttendanceId) : picked.delete(a.AttendanceId); renderPicked(); };
   tr.append(el('td').appendChild(tick).parentNode);
-  for (const v of [a.Persona, a.ClassName, a.Credits, a.Date, enteredBy(a)]) tr.append(el('td', v));
+  for (const v of [a.Persona, kingdom(a), a.ClassName, a.Credits, a.Date, enteredBy(a)]) tr.append(el('td', v));
   const edit = el('button', 'Edit');
   edit.onclick = () => editRow(tr, a);
   const rm = el('button', 'Remove', { className: 'secondary' });
@@ -487,7 +489,7 @@ async function editRow(tr, a) {
   cancel.onclick = () => tr.replaceWith(historyRow(a));
   const whoCell = el('td');
   whoCell.append(term, who);
-  tr.replaceChildren(el('td'), whoCell, ...[cls, cr, date].map(x => el('td').appendChild(x).parentNode), el('td'),
+  tr.replaceChildren(el('td'), whoCell, el('td', kingdom(a)), ...[cls, cr, date].map(x => el('td').appendChild(x).parentNode), el('td'),
     el('td').appendChild(save).parentNode, el('td').appendChild(cancel).parentNode);
 }
 
