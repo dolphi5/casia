@@ -49,3 +49,5 @@ button.small { padding: .2rem .7rem; font-size: .8rem; vertical-align: middle; }
 .scroll thead th { position: sticky; top: 0; background: #f6f4ef; }
 td.muted { opacity: .6; font-style: italic; }
 body.mode-park .event-only, body.mode-event .park-only { display: none; }
+#new-event { margin: .6rem 0; }
+#new-event summary { cursor: pointer; color: #23395b; font-weight: bold; }

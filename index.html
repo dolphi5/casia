@@ -42,6 +42,14 @@
       <label class="park-only">Park <select name="parkId"></select></label>
       <label class="event-only">Event <select name="eventId"></select></label>
       <label class="event-only">Occurrence <select name="detailId"></select></label>
+      <details id="new-event" class="event-only">
+        <summary>Create a new event</summary>
+        <label>Event name <input name="newName" autocomplete="off"></label>
+        <label>Run by <select name="newHost"></select></label>
+        <label>Starts <input name="newStart" type="datetime-local"></label>
+        <label>Ends <input name="newEnd" type="datetime-local"></label>
+        <button type="button" id="btn-new-event">Create event in the ORK</button>
+      </details>
       <label>Date <input name="date" type="date" required></label>
       <label>Credits per sign-in <input name="credits" type="number" min="1" max="10" step="1" value="1" required></label>
       <button>Save &amp; start kiosk</button>
@@ -182,6 +190,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=2"></script>
 <script src="match.js?v=4"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

@@ -154,11 +154,7 @@ async function openSetup() {
   msg('setup-msg', 'Loading kingdom parks and events…');
   try {
     await loadParks(s.parkId || pm().ParkId, s.parkName);
-    const data = await jsork.kingdom.getEvents(pm().KingdomId);
-    const events = (data.Result || []).slice().sort((a, b) => a.Name.localeCompare(b.Name));
-    setupForm.eventId.replaceChildren(el('option', '— choose —', { value: '' }),
-      ...events.map(ev => el('option', ev.Name, { value: ev.EventId })));
-    setupForm.eventId.value = s.eventId || '';
+    await loadEvents(s.eventId, s.eventName);
     await loadOccurrences(setupForm.detailId, setupForm.eventId.value, s.detailId);
     msg('setup-msg');
   } catch (err) {
@@ -176,7 +172,58 @@ async function loadParks(selectedId, selectedName) {
   }
   setupForm.parkId.replaceChildren(el('option', '— choose —', { value: '' }), ...opts);
   setupForm.parkId.value = selectedId || '';
+  // New events are run by the kingdom or by one of these parks; default to the park above.
+  setupForm.newHost.replaceChildren(el('option', 'The kingdom', { value: '0' }), ...opts.map(o => o.cloneNode(true)));
+  setupForm.newHost.value = selectedId || '0';
 }
+
+// The kingdom's events by name; keeps the selected one even if ORK's list doesn't show it yet (just created).
+async function loadEvents(selectedId, selectedName) {
+  const data = await jsork.kingdom.getEvents(pm().KingdomId);
+  const events = (data.Result || []).slice().sort((a, b) => a.Name.localeCompare(b.Name));
+  const opts = events.map(ev => el('option', ev.Name, { value: ev.EventId }));
+  if (selectedId && !events.some(ev => String(ev.EventId) === String(selectedId))) {
+    opts.unshift(el('option', selectedName || 'Event ' + selectedId, { value: selectedId }));
+  }
+  setupForm.eventId.replaceChildren(el('option', '— choose —', { value: '' }), ...opts);
+  setupForm.eventId.value = selectedId || '';
+}
+
+// ORK create calls return the new record's id in Detail.
+const newId = d => Number(d.Detail ?? (d.Status && d.Status.Detail)) || 0;
+const orkDateTime = v => v.replace('T', ' ') + ':00'; // datetime-local → ORK "YYYY-MM-DD HH:MM:SS"
+
+// Creates the event (run by the kingdom or the chosen park), then its one occurrence, and selects both. ORK checks the create grant.
+$id('btn-new-event').onclick = async () => {
+  const f = setupForm;
+  const name = f.newName.value.trim(), hostPark = Number(f.newHost.value), start = f.newStart.value, end = f.newEnd.value || start;
+  if (!name || !start) return msg('setup-msg', 'Give the new event a name and a start.');
+  if (end < start) return msg('setup-msg', 'The new event ends before it starts.');
+  const btn = $id('btn-new-event');
+  btn.disabled = true;
+  msg('setup-msg', 'Creating the event in the ORK…');
+  try {
+    const ev = await ork('Event/CreateEvent', { Token: jsork.TOKEN, KingdomId: pm().KingdomId, ParkId: hostPark, Name: name }, 'POST');
+    const eventId = ok(ev) && newId(ev);
+    if (!eventId) throw ev;
+    const det = await ork('Event/CreateEventDetails', { Token: jsork.TOKEN, EventId: eventId, Current: 1, AtParkId: hostPark,
+      EventStart: orkDateTime(start), EventEnd: orkDateTime(end), Description: '' }, 'POST');
+    if (!ok(det)) throw new Error(`event ${eventId} was created, but not its dates (${errText(det)}). Add them in the ORK.`);
+    addLog('event-created', null, `${name} (event ${eventId}, ${start.slice(0, 10)}${end.slice(0, 10) !== start.slice(0, 10) ? ' → ' + end.slice(0, 10) : ''})`);
+    await loadEvents(eventId, name);
+    await loadOccurrences(f.detailId, eventId, newId(det));
+    f.date.value = start.slice(0, 10);
+    f.newName.value = f.newStart.value = f.newEnd.value = '';
+    $id('new-event').open = false;
+    msg('setup-msg', `Created "${name}". Check the date and credits, then Save & start kiosk.`);
+  } catch (err) {
+    msg('setup-msg', 'Could not create the event: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
+// Enter in the new-event name creates the event instead of saving Setup.
+setupForm.newName.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $id('btn-new-event').click(); } };
 
 // Fills a <select> with an event's calendar occurrences, newest first.
 async function loadOccurrences(select, eventId, selectedId) {
