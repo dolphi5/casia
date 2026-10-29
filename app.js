@@ -506,7 +506,9 @@ async function loadAwardCtx() {
       ork('Kingdom/GetOfficers', { Token: jsork.TOKEN, KingdomId: pm().KingdomId }),
       ork('Park/GetOfficers', { Token: jsork.TOKEN, ParkId: s.mode === 'park' ? s.parkId : pm().ParkId }),
     ]);
-    const officers = [...(ko.Officers || []), ...(po.Officers || [])].filter(o => Number(o.MundaneId) > 0);
+    // Role is the ORK grant (create/null); OfficerRole is the office. Champion/GMR have no grant, so tag the level here.
+    const officers = [...(ko.Officers || []).map(o => ({ ...o, level: 'Kingdom' })), ...(po.Officers || []).map(o => ({ ...o, level: 'Park' }))]
+      .filter(o => Number(o.MundaneId) > 0);
     awardCtx = { auths, kingdomParks, awards, officers };
     awardSelect = null;
     fillGivenBy();
@@ -640,7 +642,7 @@ $id('btn-m-remove').onclick = () => {
 function fillGivenBy() {
   const saved = JSON.parse(localStorage.getItem('casia.givenBy') || 'null');
   $id('aw-givenby').replaceChildren(el('option', '— officer —', { value: '' }), ...awardCtx.officers.map(o =>
-    el('option', `${o.Role} · ${o.Persona} (${o.ParkName || o.KingdomName || ''})`, { value: String(o.MundaneId) })));
+    el('option', `${o.level} ${o.OfficerRole} · ${o.Persona}`, { value: String(o.MundaneId) })));
   if (saved && awardCtx.officers.some(o => String(o.MundaneId) === String(saved.MundaneId))) $id('aw-givenby').value = String(saved.MundaneId);
 }
 const givenBy = () => (awardCtx ? awardCtx.officers : []).find(o => String(o.MundaneId) === $id('aw-givenby').value) || null;
