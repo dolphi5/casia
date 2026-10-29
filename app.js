@@ -364,35 +364,173 @@ async function openMaint() {
 $id('m-detail').onchange = () => renderHistory();
 $id('m-date').onchange = () => renderHistory();
 
+let classList = [];       // { ClassId, ClassName }, the same for every player
+let historyRows = [];      // attendance rows loaded in Maintenance
+const picked = new Set();   // AttendanceIds ticked for a multi-row update/remove
+let sortKey = 'Persona', sortDir = 1;
+
+// SetAttendance overwrites MundaneId, ClassId, Date and Credits together, so always send the row's current values.
+async function setAttendance(a, changes) {
+  const d = await ork('Attendance/SetAttendance', { Token: jsork.TOKEN, AttendanceId: a.AttendanceId, MundaneId: a.MundaneId,
+    ClassId: a.ClassId, Date: a.Date, Credits: a.Credits, ...changes });
+  if (!ok(d)) throw d;
+}
+
+const allClasses = async () => classList.length ? classList
+  : (classList = (await playerClasses(pm().MundaneId)).map(c => ({ ClassId: c.ClassId, ClassName: c.ClassName })));
+
+// Runs a maintenance change, then reloads the history and log; failures show in the message line.
+async function maintAction(label, fn) {
+  try { await fn(); } catch (err) { msg('maint-msg', label + ' failed: ' + errText(err)); return; }
+  renderLog();
+  await renderHistory();
+}
+
 async function renderHistory() {
   const s = settings();
-  $id('m-rows').replaceChildren();
+  historyRows = [];
+  picked.clear();
+  drawHistory();
   try {
-    const rows = await attendanceRows(s, Number($id('m-detail').value) || s.detailId, $id('m-date').value || s.date);
-    $id('m-rows').replaceChildren(...rows.map(a => {
-      const tr = el('tr');
-      for (const v of [a.Persona, a.ClassName, a.Credits, a.Date, a.EnteredBy || a.EnteredById || '']) tr.append(el('td', v));
-      const rm = el('button', 'Remove');
-      rm.onclick = async () => {
-        if (!confirm(`Remove ${a.Persona} (${a.ClassName}, ${a.Credits}) from ORK attendance?`)) return;
-        try {
-          await jsork.removeParkAttendance(a.AttendanceId);
-          addLog('attendance-removed', a, `${a.AttendanceId} ${a.ClassName} ${a.Credits} ${a.Date}`);
-          renderLog();
-          await renderHistory();
-        } catch (err) { msg('maint-msg', 'Remove failed: ' + errText(err)); }
-      };
-      tr.append(el('td').appendChild(rm).parentNode);
-      return tr;
-    }));
-    msg('maint-msg', rows.length ? '' : 'No attendance recorded.');
+    historyRows = await attendanceRows(s, Number($id('m-detail').value) || s.detailId, $id('m-date').value || s.date);
+    drawHistory();
+    msg('maint-msg', historyRows.length ? '' : 'No attendance recorded.');
   } catch (err) { msg('maint-msg', 'Could not load attendance: ' + errText(err)); }
 }
+
+const enteredBy = a => a.EnteredBy || a.EnteredById || '';
+
+// Rows matching the filter box, in the clicked header's order.
+function shownRows() {
+  const f = $id('m-filter').value.trim().toLowerCase();
+  const val = a => sortKey === 'EnteredBy' ? enteredBy(a) : a[sortKey];
+  return historyRows
+    .filter(a => !f || [a.Persona, a.ClassName, enteredBy(a)].some(v => String(v).toLowerCase().includes(f)))
+    .sort((x, y) => sortDir * (sortKey === 'Credits' ? x.Credits - y.Credits : String(val(x)).localeCompare(String(val(y)))));
+}
+
+function drawHistory() {
+  for (const th of document.querySelectorAll('#m-table th[data-sort]')) {
+    th.ariaSort = th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none';
+  }
+  $id('m-rows').replaceChildren(...shownRows().map(historyRow));
+  renderPicked();
+}
+
+for (const th of document.querySelectorAll('#m-table th[data-sort]')) {
+  th.onclick = () => { sortDir = sortKey === th.dataset.sort ? -sortDir : 1; sortKey = th.dataset.sort; drawHistory(); };
+}
+$id('m-filter').oninput = drawHistory;
+
+function historyRow(a) {
+  const tr = el('tr');
+  const tick = el('input', null, { type: 'checkbox', checked: picked.has(a.AttendanceId), title: 'Select' });
+  tick.onchange = () => { tick.checked ? picked.add(a.AttendanceId) : picked.delete(a.AttendanceId); renderPicked(); };
+  tr.append(el('td').appendChild(tick).parentNode);
+  for (const v of [a.Persona, a.ClassName, a.Credits, a.Date, enteredBy(a)]) tr.append(el('td', v));
+  const edit = el('button', 'Edit');
+  edit.onclick = () => editRow(tr, a);
+  const rm = el('button', 'Remove', { className: 'secondary' });
+  rm.onclick = () => {
+    if (!confirm(`Remove ${a.Persona} (${a.ClassName}, ${a.Credits}) from ORK attendance?`)) return;
+    maintAction('Remove', async () => {
+      await jsork.removeParkAttendance(a.AttendanceId);
+      addLog('attendance-removed', a, `${a.AttendanceId} ${a.ClassName} ${a.Credits} ${a.Date}`);
+    });
+  };
+  tr.append(el('td').appendChild(edit).parentNode, el('td').appendChild(rm).parentNode);
+  return tr;
+}
+
+// Swaps a history row for inputs; searching the persona box lets a wrong player be swapped for the right one.
+async function editRow(tr, a) {
+  const classes = await allClasses().catch(err => { msg('maint-msg', 'Could not load classes: ' + errText(err)); return null; });
+  if (!classes) return;
+  const term = el('input', null, { type: 'search', value: a.Persona, placeholder: 'Search persona, press Enter' });
+  const who = el('select');
+  who.append(el('option', a.Persona, { value: String(a.MundaneId) }));
+  term.onchange = async () => {
+    if (term.value.trim().length < 2) return;
+    const results = await jsork.searchservice.searchPlayer(term.value.trim()).catch(() => []);
+    who.replaceChildren(el('option', `${a.Persona} (unchanged)`, { value: String(a.MundaneId) }),
+      ...results.filter(r => String(r.MundaneId) !== String(a.MundaneId))
+        .map(r => el('option', `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}`, { value: String(r.MundaneId) })));
+    if (who.options.length > 1) who.selectedIndex = 1;
+  };
+  const cls = el('select');
+  cls.append(...classes.map(c => el('option', c.ClassName, { value: String(c.ClassId) })));
+  cls.value = String(a.ClassId);
+  const cr = el('input', null, { type: 'number', min: 1, max: 10, value: a.Credits });
+  const date = el('input', null, { type: 'date', value: a.Date });
+  const save = el('button', 'Save');
+  save.onclick = () => {
+    if (!who.value || !cls.value || !(Number(cr.value) > 0) || !date.value) return msg('maint-msg', 'Each field needs a value.');
+    const c = { MundaneId: Number(who.value), ClassId: Number(cls.value), Credits: Number(cr.value), Date: date.value };
+    maintAction('Edit', async () => {
+      await setAttendance(a, c);
+      addLog('attendance-edited', a, `${a.AttendanceId} → ${who.selectedOptions[0].textContent}, ${cls.selectedOptions[0].textContent}, ${c.Credits}, ${c.Date}`);
+    });
+  };
+  const cancel = el('button', 'Cancel', { className: 'secondary' });
+  cancel.onclick = () => tr.replaceWith(historyRow(a));
+  const whoCell = el('td');
+  whoCell.append(term, who);
+  tr.replaceChildren(el('td'), whoCell, ...[cls, cr, date].map(x => el('td').appendChild(x).parentNode), el('td'),
+    el('td').appendChild(save).parentNode, el('td').appendChild(cancel).parentNode);
+}
+
+function renderPicked() {
+  const shown = shownRows();
+  $id('m-selected').hidden = !picked.size;
+  $id('m-count').textContent = `${picked.size} selected`;
+  $id('m-all').checked = shown.length > 0 && shown.every(a => picked.has(a.AttendanceId));
+}
+
+// Select all = every row the filter shows.
+$id('m-all').onchange = () => {
+  picked.clear();
+  if ($id('m-all').checked) for (const a of shownRows()) picked.add(a.AttendanceId);
+  drawHistory();
+};
+
+const pickedRows = () => historyRows.filter(a => picked.has(a.AttendanceId));
+
+// Applies one change to each picked row; reports every failure instead of stopping at the first.
+async function eachPicked(rows, fn) {
+  const failed = [];
+  for (const a of rows) {
+    try { await fn(a); } catch (err) { failed.push(`${a.Persona}: ${errText(err)}`); }
+  }
+  if (failed.length) throw new Error(`${failed.length} of ${rows.length}: ${failed.join('; ')}`);
+}
+
+$id('btn-m-update').onclick = () => {
+  const credits = Number($id('m-credits').value) || null;
+  const date = $id('m-newdate').value || null;
+  if (!credits && !date) return msg('maint-msg', 'Enter new credits and/or a new date for the selected rows.');
+  const rows = pickedRows();
+  const what = [credits && `credits to ${credits}`, date && `date to ${date}`].filter(Boolean).join(' and ');
+  if (!confirm(`WARNING: this changes ${rows.length} ORK attendance record${rows.length > 1 ? 's' : ''}: ${what}.\n\n` +
+    `${rows.map(a => a.Persona).join(', ')}\n\nThere is no undo. Continue?`)) return;
+  maintAction('Update', () => eachPicked(rows, async a => {
+    await setAttendance(a, { ...(credits && { Credits: credits }), ...(date && { Date: date }) });
+    addLog('attendance-edited', a, `${a.AttendanceId} ${what}`);
+  }));
+};
+
+$id('btn-m-remove').onclick = () => {
+  const rows = pickedRows();
+  if (!confirm(`WARNING: remove ${rows.length} ORK attendance record${rows.length > 1 ? 's' : ''}?\n\n` +
+    `${rows.map(a => a.Persona).join(', ')}\n\nThere is no undo. Continue?`)) return;
+  maintAction('Remove', () => eachPicked(rows, async a => {
+    await jsork.removeParkAttendance(a.AttendanceId);
+    addLog('attendance-removed', a, `${a.AttendanceId} ${a.ClassName} ${a.Credits} ${a.Date}`);
+  }));
+};
 
 // ---------- bulk add ----------
 
 let bulk = [];          // rows being edited: { line, results, mundaneId, classId, credits, status }
-let classList = [];     // { ClassId, ClassName }, the same for every player
 
 $id('b-file').onchange = async () => {
   const file = $id('b-file').files[0];
@@ -405,7 +543,7 @@ $id('btn-bulk-check').onclick = async () => {
   const btn = $id('btn-bulk-check');
   btn.disabled = true;
   try {
-    if (!classList.length) classList = (await playerClasses(pm().MundaneId)).map(c => ({ ClassId: c.ClassId, ClassName: c.ClassName }));
+    await allClasses();
     bulk = [];
     for (const [i, l] of lines.entries()) {
       msg('bulk-msg', `Looking up ${i + 1} of ${lines.length}…`);

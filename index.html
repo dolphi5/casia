@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header>
@@ -105,10 +105,20 @@
     <h3>Attendance history</h3>
     <label class="event-only">Occurrence <select id="m-detail"></select></label>
     <label class="park-only">Date <input id="m-date" type="date"></label>
-    <table>
-      <thead><tr><th>Persona</th><th>Class</th><th>Credits</th><th>Date</th><th>Entered by</th><th></th></tr></thead>
+    <label>Filter <input id="m-filter" type="search" placeholder="Persona, class or entered by"></label>
+    <table id="m-table">
+      <thead><tr><th><input type="checkbox" id="m-all" title="Select all" aria-label="Select all"></th>
+        <th data-sort="Persona">Persona</th><th data-sort="ClassName">Class</th><th data-sort="Credits">Credits</th>
+        <th data-sort="Date">Date</th><th data-sort="EnteredBy">Entered by</th><th></th><th></th></tr></thead>
       <tbody id="m-rows"></tbody>
     </table>
+    <div id="m-selected" class="inline" hidden>
+      <b id="m-count"></b>
+      <label>New credits <input id="m-credits" type="number" min="1" max="10" placeholder="keep"></label>
+      <label>New date <input id="m-newdate" type="date"></label>
+      <button id="btn-m-update">Update selected</button>
+      <button id="btn-m-remove" class="secondary">Remove selected</button>
+    </div>
     <h3>Bulk add</h3>
     <p>Adds to the current setup shown in the title bar. One player per line: <code>Persona,Class</code> or <code>Persona,Class,Credits</code>.</p>
     <label>List <textarea id="b-text" rows="6" placeholder="Kismit,Healer"></textarea></label>
@@ -141,6 +151,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js"></script>
 <script src="match.js?v=3"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

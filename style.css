@@ -30,4 +30,10 @@ button:disabled { opacity: .5; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: 1.5rem; }
 th, td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #ddd; }
 td button { padding: .2rem .6rem; margin: 0; }
+td input, td select { padding: .2rem; font-size: .9rem; }
+td input[type=checkbox], th input[type=checkbox], .inline input { width: auto; }
+th[data-sort] { cursor: pointer; user-select: none; }
+th[aria-sort=ascending]::after { content: ' ▲'; }
+th[aria-sort=descending]::after { content: ' ▼'; }
+.inline label { display: inline-block; margin-right: 1rem; }
 body.mode-park .event-only, body.mode-event .park-only { display: none; }
