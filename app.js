@@ -120,12 +120,12 @@ async function openSetup() {
   show('setup');
   const s = settings() || { mode: 'park', parkId: pm().ParkId, date: today(), credits: 1 };
   setupForm.mode.value = s.mode;
-  setupForm.parkId.value = s.parkId || pm().ParkId;
   setupForm.date.value = s.date || today();
   setupForm.credits.value = s.credits || 1;
   document.body.className = 'mode-' + s.mode;
-  msg('setup-msg', 'Loading kingdom events…');
+  msg('setup-msg', 'Loading kingdom parks and events…');
   try {
+    await loadParks(s.parkId || pm().ParkId, s.parkName);
     const data = await jsork.kingdom.getEvents(pm().KingdomId);
     const events = (data.Result || []).slice().sort((a, b) => a.Name.localeCompare(b.Name));
     setupForm.eventId.replaceChildren(el('option', '— choose —', { value: '' }),
@@ -134,8 +134,20 @@ async function openSetup() {
     await loadOccurrences(setupForm.detailId, setupForm.eventId.value, s.detailId);
     msg('setup-msg');
   } catch (err) {
-    msg('setup-msg', 'Could not load events: ' + errText(err));
+    msg('setup-msg', 'Could not load parks/events: ' + errText(err));
   }
+}
+
+// Active parks in the officer's kingdom, by name; keeps a saved park that isn't in the list (closed, or another kingdom).
+async function loadParks(selectedId, selectedName) {
+  const parks = (await jsork.kingdom.getParks(pm().KingdomId))
+    .filter(p => p.Active === 'Active').sort((a, b) => a.Name.localeCompare(b.Name));
+  const opts = parks.map(p => el('option', p.Name, { value: p.ParkId }));
+  if (selectedId && !parks.some(p => String(p.ParkId) === String(selectedId))) {
+    opts.unshift(el('option', selectedName || 'Park ' + selectedId, { value: selectedId }));
+  }
+  setupForm.parkId.replaceChildren(el('option', '— choose —', { value: '' }), ...opts);
+  setupForm.parkId.value = selectedId || '';
 }
 
 // Fills a <select> with an event's calendar occurrences, newest first.
@@ -164,7 +176,7 @@ setupForm.onsubmit = async e => {
   const f = setupForm;
   const mode = f.mode.value;
   if (mode === 'event' && !f.detailId.value) return msg('setup-msg', 'Choose an event and occurrence.');
-  if (mode === 'park' && !f.parkId.value) return msg('setup-msg', 'Enter the park ID.');
+  if (mode === 'park' && !f.parkId.value) return msg('setup-msg', 'Choose the park.');
   saveSettings({
     mode,
     parkId: Number(f.parkId.value),
