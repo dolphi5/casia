@@ -35,8 +35,8 @@ function el(tag, text, attrs = {}) {
 function show(sectionId) {
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== sectionId;
   $id('btn-maint').hidden = sectionId !== 'kiosk';
-  // About menu only before PM login, so players at the kiosk can't wander off.
-  $id('about-menu').hidden = sectionId !== 'login';
+  // No About menu on the kiosk, so players can't wander off.
+  $id('about-menu').hidden = sectionId === 'kiosk';
 }
 
 function kioskStep(stepId) {
@@ -91,6 +91,7 @@ function askPassword() {
   const d = $id('auth');
   const input = d.querySelector('input');
   input.value = '';
+  $id('auth-label').textContent = `Officer password for ${pm().Persona}`;
   d.returnValue = '';
   d.showModal();
   return new Promise(resolve => { d.onclose = () => resolve(d.returnValue === 'ok' ? input.value : null); });
@@ -162,7 +163,10 @@ async function loadOccurrences(select, eventId, selectedId) {
   return details;
 }
 
-for (const r of setupForm.mode) r.onchange = () => { document.body.className = 'mode-' + setupForm.mode.value; };
+for (const r of setupForm.mode) r.onchange = () => {
+  document.body.className = 'mode-' + setupForm.mode.value;
+  if (setupForm.mode.value === 'park') setupForm.date.value = today();
+};
 setupForm.eventId.onchange = async () => {
   const details = await loadOccurrences(setupForm.detailId, setupForm.eventId.value);
   if (details[0]) setupForm.date.value = details[0].EventStart.slice(0, 10);
