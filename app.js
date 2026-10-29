@@ -494,8 +494,16 @@ async function loadAwardCtx() {
     }
     const d = await ork('Kingdom/GetAwardList', { KingdomId: pm().KingdomId, OfficerRole: 'Awards' });
     const awards = Object.values(d.Awards || {}).sort((x, y) => x.KingdomAwardName.localeCompare(y.KingdomAwardName));
-    awardCtx = { auths, kingdomParks, awards };
+    // Awards are given by an officer: the kingdom's, plus the park's (the setup park, or the officer's own park at events).
+    const s = settings();
+    const [ko, po] = await Promise.all([
+      ork('Kingdom/GetOfficers', { Token: jsork.TOKEN, KingdomId: pm().KingdomId }),
+      ork('Park/GetOfficers', { Token: jsork.TOKEN, ParkId: s.mode === 'park' ? s.parkId : pm().ParkId }),
+    ]);
+    const officers = [...(ko.Officers || []), ...(po.Officers || [])].filter(o => Number(o.MundaneId) > 0);
+    awardCtx = { auths, kingdomParks, awards, officers };
     awardSelect = null;
+    fillGivenBy();
   } catch (err) {
     awardCtx = null;
     msg('maint-msg', 'Could not load awards: ' + errText(err));
@@ -622,10 +630,14 @@ $id('btn-m-remove').onclick = () => {
 
 // ---------- awards panel ----------
 
-// One giver for the whole court; remembered between sessions.
-const awardGivenBy = playerPicker(JSON.parse(localStorage.getItem('casia.givenBy') || 'null'));
-awardGivenBy.querySelector('input').placeholder = 'Who gave the awards…';
-$id('aw-givenby').append(awardGivenBy);
+// One giver for the whole court, chosen from the kingdom and park officers; the last choice is remembered.
+function fillGivenBy() {
+  const saved = JSON.parse(localStorage.getItem('casia.givenBy') || 'null');
+  $id('aw-givenby').replaceChildren(el('option', '— officer —', { value: '' }), ...awardCtx.officers.map(o =>
+    el('option', `${o.Role} · ${o.Persona} (${o.ParkName || o.KingdomName || ''})`, { value: String(o.MundaneId) })));
+  if (saved && awardCtx.officers.some(o => String(o.MundaneId) === String(saved.MundaneId))) $id('aw-givenby').value = String(saved.MundaneId);
+}
+const givenBy = () => (awardCtx ? awardCtx.officers : []).find(o => String(o.MundaneId) === $id('aw-givenby').value) || null;
 
 // The player's home park: the park report calls it FromParkId; the event report's ParkId is the player's park.
 const homePark = a => 'FromParkId' in a ? a.FromParkId : a.ParkId;
@@ -663,9 +675,9 @@ function awardRow(a) {
     if (has && chosen() === w) rank.value = CasiaMatch.nextRank(has, w.AwardId);
   };
   give.onclick = async () => {
-    const w = chosen(), by = awardGivenBy.player;
+    const w = chosen(), by = givenBy();
     if (!w) return msg('aw-msg', `Choose an award for ${a.Persona}.`);
-    if (!by) return msg('aw-msg', 'Pick who gave the awards (Given by, above the list) from the suggestions.');
+    if (!by) return msg('aw-msg', 'Choose who gave the awards (Given by, above the list).');
     const s = settings();
     const what = `${w.KingdomAwardName}${rank.value ? ' ' + rank.value : ''} on ${a.Date}, given by ${by.Persona}`;
     give.disabled = true;
