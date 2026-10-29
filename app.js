@@ -370,7 +370,13 @@ $id('new-form').onsubmit = guard(async e => {
 
 // ---------- maintenance ----------
 
-$id('btn-maint').onclick = async () => { if (await confirmPm()) openMaint(); };
+// CASIA title is the home button: back to the kiosk (or start it over), or Setup/login if there's no kiosk yet.
+document.querySelector('.menu h1 button').onclick = () => {
+  if (!pm()) return show('login');
+  settings() ? startKiosk() : openSetup();
+};
+
+$id('btn-maint').onclick =async () => { if (await confirmPm()) openMaint(); };
 $id('btn-setup').onclick = openSetup;
 $id('btn-kiosk').onclick = startKiosk;
 $id('btn-logout').onclick = () => { localStorage.removeItem('casia.pm'); jsork.logout(); $id('config-label').textContent = ''; show('login'); };
