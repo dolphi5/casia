@@ -19,8 +19,7 @@ fieldset label { display: inline-block; margin-right: 1.5rem; }
 button { font: inherit; padding: .8rem 1.4rem; margin: .4rem .4rem .4rem 0; border: 0; border-radius: 6px; background: #23395b; color: #fff; cursor: pointer; }
 /* Outlined, not grey: grey read as disabled (disabled navy at .5 opacity is ~#8d97a5). */
 button.secondary { background: #fff; color: #23395b; box-shadow: inset 0 0 0 2px #23395b; }
-button:disabled { cursor: not-allowed; }
-button:disabled { opacity: .5; }
+button:disabled { opacity: .5; cursor: not-allowed; }
 #search-form { display: flex; gap: .5rem; }
 #search-form button { margin: 0; }
 .choices { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .5rem; }
@@ -41,8 +40,7 @@ th[aria-sort=descending]::after { content: ' ▼'; }
 /* Maintenance tabs: Credits / Awards over the same list. */
 .blades { display: flex; gap: .3rem; border-bottom: 2px solid #23395b; margin: 1rem 0 .5rem; }
 .blades button { margin: 0; border-radius: 6px 6px 0 0; background: #dde3ec; color: #23395b; }
-.blades button[aria-current] { color: #fff; }
-.blades button[aria-current] { background: #23395b; }
+.blades button[aria-current] { background: #23395b; color: #fff; }
 #aw-table input[type=number] { width: 4.5em; }
 td.muted { opacity: .6; font-style: italic; }
 body.mode-park .event-only, body.mode-event .park-only { display: none; }
