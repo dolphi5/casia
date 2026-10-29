@@ -36,4 +36,8 @@ th[data-sort] { cursor: pointer; user-select: none; }
 th[aria-sort=ascending]::after { content: ' ▲'; }
 th[aria-sort=descending]::after { content: ' ▼'; }
 .inline label { display: inline-block; margin-right: 1rem; }
+.award-line td { border-bottom: 2px solid #ccc; padding-bottom: .5rem; }
+.award-line td > *, .award-line .picker input { width: auto; margin: .1rem .3rem .1rem 0; }
+.award-line input[type=number] { width: 4.5em; }
+.award-line small { opacity: .75; }
 body.mode-park .event-only, body.mode-event .park-only { display: none; }

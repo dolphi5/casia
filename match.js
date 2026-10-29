@@ -29,7 +29,22 @@
 
   const findClass = (classes, name) => classes.find(c => norm(c.ClassName) === norm(name)) || null;
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, findClass };
+  // ORK lets an officer enter awards only for players whose home park they hold a grant on; kingdom grants cover the
+  // kingdom's parks (kingdomParks: { kingdomId: [parkId, …] }). This only greys out the form; ORK still checks.
+  function canAward(auths, homeParkId, kingdomParks) {
+    const park = Number(homeParkId);
+    return park > 0 && auths.some(a => a.Type === 'admin' ||
+      (a.Type === 'Park' && Number(a.Id) === park) ||
+      (a.Type === 'Kingdom' && (kingdomParks[a.Id] || []).some(id => Number(id) === park)));
+  }
+
+  // Next ladder level: the player's highest rank of this award + 1, capped at 10.
+  function nextRank(playerAwards, awardId) {
+    const ranks = playerAwards.filter(a => Number(a.AwardId) === Number(awardId)).map(a => Number(a.Rank) || 0);
+    return Math.min(10, Math.max(0, ...ranks) + 1);
+  }
+
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);

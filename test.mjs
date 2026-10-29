@@ -1,7 +1,7 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, findClass } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank } = createRequire(import.meta.url)('./match.js');
 
 assert.deepEqual(parseBulk('Kismit,Healer\r\n\n# note\n  Bayrd , Wizard , 3 \nLonely'), [
   { persona: 'Kismit', className: 'Healer', credits: null },
@@ -23,6 +23,18 @@ assert.equal(officerPark([park(12), { Type: 'Kingdom', Id: 27 }], 12), null, 'ki
 assert.equal(officerPark([{ Type: 'admin', Id: 1 }], 12), null, 'admin uses Setup');
 assert.equal(officerPark([{ Type: 'Event', Id: 9 }], 12), null, 'event-only officer uses Setup');
 assert.equal(officerPark([], 12), null, 'no grants uses Setup');
+
+const kp = { 27: [12, '13'] };
+assert.equal(canAward([park(12)], '12', kp), true, 'park officer, own park player');
+assert.equal(canAward([park(12)], 13, kp), false, 'park officer, other park player');
+assert.equal(canAward([{ Type: 'Kingdom', Id: '27' }], 13, kp), true, 'kingdom officer covers kingdom parks');
+assert.equal(canAward([{ Type: 'Kingdom', Id: 27 }], 99, kp), false, 'kingdom officer, out-of-kingdom player');
+assert.equal(canAward([{ Type: 'admin', Id: 0 }], 99, kp), true, 'admin');
+assert.equal(canAward([park(12)], 0, kp), false, 'unknown home park');
+const rose = [{ AwardId: 5, Rank: '3' }, { AwardId: 5, Rank: 1 }, { AwardId: 6, Rank: 9 }];
+assert.equal(nextRank(rose, '5'), 4, 'highest + 1');
+assert.equal(nextRank(rose, 7), 1, 'first time');
+assert.equal(nextRank([{ AwardId: 5, Rank: 10 }], 5), 10, 'capped at 10');
 
 assert.equal(sameKingdom({ KingdomId: 27 }, '27'), true);
 assert.equal(sameKingdom({ KingdomId: 10 }, 27), false);
