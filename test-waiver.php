@@ -2,6 +2,7 @@
 // Run: php test-waiver.php
 if (PHP_SAPI !== 'cli') exit;
 require __DIR__ . '/waiver_match.php';
+require __DIR__ . '/server_lib.php';
 
 function check($cond, $what) { if (!$cond) { fwrite(STDERR, "FAIL: $what\n"); exit(1); } }
 function sub($id, $answers, $status = 'ACTIVE') { return ['id' => $id, 'status' => $status, 'answers' => $answers]; }
@@ -21,4 +22,9 @@ check(casia_find_waiver($subs, ['persona' => 'Ghost']) === null, 'deleted submis
 check(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'Pat', 'surname' => 'Parent']) === null, 'guardian name is not the participant');
 check(casia_find_waiver($subs, ['persona' => '', 'given' => '', 'surname' => '']) === null, 'blank player never matches');
 check((casia_find_waiver($subs, ['persona' => 'élan'])['id'] ?? null) === 'e', 'non-ASCII lowercase');
+
+$e = casia_log_entry(['type' => ' sign-in ', 'persona' => ['x'], 'mundaneId' => '42', 'detail' => str_repeat('d', 600), 'officerId' => 999], 7, 'Yngvarr', 'T');
+check($e['type'] === 'sign-in' && $e['persona'] === '' && $e['mundaneId'] === 42, 'log entry: trimmed, non-text dropped');
+check($e['officerId'] === 7 && $e['at'] === 'T', 'log entry: server sets officer id and time, not the device');
+check(mb_strlen($e['detail']) === 500, 'log entry: detail capped');
 echo "ok\n";

@@ -45,10 +45,34 @@ function kioskStep(stepId) {
 }
 
 function addLog(type, player, detail = '') {
+  const entry = { at: new Date().toLocaleString(), type, persona: player && player.Persona, mundaneId: player && player.MundaneId, detail: String(detail) };
   const log = JSON.parse(localStorage.getItem('casia.log') || '[]');
-  log.unshift({ at: new Date().toLocaleString(), type, persona: player && player.Persona, mundaneId: player && player.MundaneId, detail: String(detail) });
-  // ponytail: capped at 2000 entries in localStorage; export to a file if a longer history is needed.
+  log.unshift(entry);
+  // ponytail: capped at 2000 entries in localStorage; the shared server log (log.php) keeps the full history.
   localStorage.setItem('casia.log', JSON.stringify(log.slice(0, 2000)));
+  const pending = JSON.parse(localStorage.getItem('casia.pending') || '[]');
+  pending.push({ ...entry, officer: pm() && pm().Persona });
+  localStorage.setItem('casia.pending', JSON.stringify(pending.slice(-2000)));
+  flushLog();
+}
+
+// Sends this device's unsent entries to the shared server log; anything not accepted stays queued for the next try.
+let flushing = false;
+async function flushLog() {
+  const queued = () => JSON.parse(localStorage.getItem('casia.pending') || '[]');
+  const batch = queued().slice(0, 200);
+  if (flushing || !pm() || !batch.length) return;
+  flushing = true;
+  let sent = false;
+  try {
+    const r = await fetch('log.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, officer: pm().Persona, entries: batch }) });
+    if (r.ok) {
+      localStorage.setItem('casia.pending', JSON.stringify(queued().slice(batch.length)));
+      sent = true;
+    }
+  } catch { /* offline: retried on the next entry or page load */ }
+  flushing = false;
+  if (sent) flushLog(); // more may have queued meanwhile
 }
 
 function renderConfigLabel() {
@@ -388,6 +412,8 @@ async function openMaint() {
   $id('m-date').value = s.date;
   if (s.mode === 'event') await loadOccurrences($id('m-detail'), s.eventId, s.detailId);
   renderLog();
+  flushLog();
+  renderServerLog();
   await loadAwardCtx();
   showPanel('p-credits');
   await renderHistory();
@@ -842,6 +868,24 @@ function renderLog() {
   }));
 }
 
+// The shared log from every device on this site (log.php), newest first.
+async function renderServerLog() {
+  msg('s-log-msg', 'Loading…');
+  try {
+    const r = await fetch('log.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, read: 500 }) });
+    const d = await r.json().catch(() => ({ error: `log.php: HTTP ${r.status}` }));
+    if (d.error) throw new Error(d.error);
+    $id('s-log').replaceChildren(...d.entries.map(l => {
+      const tr = el('tr');
+      for (const v of [new Date(l.at).toLocaleString(), l.officer, l.type, l.persona, l.detail]) tr.append(el('td', v));
+      return tr;
+    }));
+    const waiting = JSON.parse(localStorage.getItem('casia.pending') || '[]').length;
+    msg('s-log-msg', waiting ? `${waiting} entr${waiting > 1 ? 'ies' : 'y'} from this device not sent yet.` : '');
+  } catch (err) { msg('s-log-msg', 'Could not load the shared log: ' + errText(err)); }
+}
+$id('btn-s-log').onclick = renderServerLog;
+
 // ---------- boot ----------
 
 // The test site writes to the real ORK too, so make it impossible to mistake for production.
@@ -861,5 +905,6 @@ if (location.hostname.startsWith('test.')) {
     return msg('login-msg', 'Your ORK login has expired. Please log in again.');
   }
   jsork.TOKEN = p.Token;
+  flushLog();
   settings() ? startKiosk() : openSetup();
 })();

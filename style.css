@@ -42,6 +42,7 @@ th[aria-sort=descending]::after { content: ' ▼'; }
 .blades button { margin: 0; border-radius: 6px 6px 0 0; background: #dde3ec; color: #23395b; }
 .blades button[aria-current] { background: #23395b; color: #fff; }
 #aw-table input[type=number] { width: 4.5em; }
+button.small { padding: .2rem .7rem; font-size: .8rem; vertical-align: middle; }
 /* About 20 rows tall, then scrolls under a fixed header. */
 .scroll { max-height: 39rem; overflow-y: auto; margin-bottom: 1.5rem; }
 .scroll table { margin-bottom: 0; }

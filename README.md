@@ -1,6 +1,10 @@
 # CASIA — Complete Amtgard Sign In Application
 
-Kiosk sign-in for Amtgard park days and events. A static page that talks to the ORK through [jsork](https://github.com/kenwalker/jsork), plus one PHP file (`waiver.php`) that checks waivers against the Polaris Jotform server-side.
+Kiosk sign-in for Amtgard park days and events. A static page that talks to the ORK through [jsork](https://github.com/kenwalker/jsork), plus two PHP files: `waiver.php` checks waivers against the Polaris Jotform server-side, and `log.php` keeps a shared activity log for all devices.
+
+## Shared log
+
+`log.php` appends every device's log entries to `casia-log.jsonl` one folder above the web root (created on first write, so each site — test and live — has its own). Officers only, same ORK check as `waiver.php`. Devices queue entries while offline and send them later.
 
 ## Jotform key (server setup, once)
 
