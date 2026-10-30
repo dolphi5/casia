@@ -4,7 +4,7 @@
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
 const RESET_MS = 3000;
-const NEW_PLAYER_MS = 5000; // long enough to read the password instructions
+const READ_MS = 5000; // for messages with instructions to read
 
 // jsork sets this only on login; a reopened tab skips login, and without it a stalled request never fails.
 $.ajaxSetup({ timeout: 20000 });
@@ -373,10 +373,12 @@ $id('search-form').term.oninput = () => {
   if ($id('search-form').term.value.trim().length >= 3) searchTimer = setTimeout(() => $id('search-form').requestSubmit(), 400);
 };
 
+const isSuspended = p => Number(p.Suspended) === 1;
+
 async function pick(mundaneId, isNew = false) {
   msg('kiosk-msg', 'Checking…');
   const p = current = { ...(await jsork.player.getInfo(mundaneId)), isNew };
-  if (Number(p.Suspended) === 1) return done(`${p.Persona}, please see an officer.`, 'Your ORK record is suspended.');
+  if (isSuspended(p)) return done(`${p.Persona} is marked as suspended in the ORK.`, 'Please contact an officer.', READ_MS);
   if (await alreadySignedIn(p)) return done(`${p.Persona}, you're already signed in.`);
   if (Number(p.Waivered) === 1) return showClasses(p);
   return checkWaiver(p, false);
@@ -429,11 +431,15 @@ const playerClasses = async mundaneId => {
     .map(c => ({ ...c, total: (Number(c.Credits) || 0) + (Number(c.Reconciled) || 0) }));
 };
 
-// Adds one attendance row for the current setup (park day or event occurrence).
-function addAttendance(p, classId, credits, s = settings()) {
-  return s.mode === 'event'
-    ? jsork.event.addAttendance(p.MundaneId, p.Persona, classId, credits, s.date, '', s.detailId)
-    : jsork.addParkAttendance(p.MundaneId, p.Persona, classId, s.date, credits, '', s.parkId, 0);
+// Adds one attendance row for the current setup (park day or event occurrence). Not jsork's, which can't send ReactivateInactive:
+// ORK then marks an Inactive player Active once the attendance is saved. Only for the officer's own kingdom, like the waiver flag.
+async function addAttendance(p, classId, credits, s = settings()) {
+  const event = s.mode === 'event';
+  const d = await ork('Attendance/AddAttendance', { Token: jsork.TOKEN, MundaneId: p.MundaneId, Persona: p.Persona, ClassId: classId,
+    Credits: credits, Date: s.date, Flavor: '', Note: null, ParkId: event ? 0 : s.parkId, EventCalendarDetailId: event ? s.detailId : 0,
+    ReactivateInactive: CasiaMatch.sameKingdom(p, pm().KingdomId) ? 1 : 0 });
+  if (!ok(d)) throw d;
+  if (Number(d.Reactivated) === 1) addLog('reactivated', p, 'Inactive to Active on sign-in');
 }
 
 async function showClasses(p) {
@@ -454,7 +460,7 @@ async function submit(p, c) {
   done(`Welcome, ${p.Persona}!`,
     (after > before ? `Level up! You're now a level ${after} ${c.ClassName}. ` : `${c.ClassName} · ${c.total + s.credits} credits. `) +
     (p.isNew ? `Set your ORK password with "Forgot password" at ork.amtgard.com using ${p.Email || 'your email'}.` : ''),
-    p.isNew ? NEW_PLAYER_MS : RESET_MS);
+    p.isNew ? READ_MS : RESET_MS);
 }
 
 // ---------- new player ----------
@@ -939,6 +945,7 @@ $id('btn-bulk-submit').onclick = async () => {
       const p = b.results.find(r => String(r.MundaneId) === b.mundaneId);
       const c = classList.find(x => String(x.ClassId) === b.classId);
       if (already.has(b.mundaneId)) b.status = 'Already signed in';
+      else if (isSuspended(p)) b.status = 'Suspended in the ORK: not added';
       else {
         try {
           await addAttendance(p, c.ClassId, b.credits);
@@ -1055,6 +1062,7 @@ $id('j-search-form').onsubmit = async e => {
 };
 
 async function joinClasses(r) {
+  if (isSuspended(r)) return msg('join-msg', `${r.Persona} is marked as suspended in the ORK. Please contact an officer.`);
   msg('join-msg', 'Loading your classes…');
   try {
     const classes = await playerClasses(r.MundaneId);
