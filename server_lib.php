@@ -11,9 +11,15 @@ function reply($code, $body) {
 // Last non-JSON reply, so errors can say what actually came back (HTTP status / curl error).
 $GLOBALS['casia_last_fail'] = '';
 
-function get_json($url) {
+// casia-config.php sits one folder ABOVE the web root: <?php return ['ork_key' => '...', 'jotform_key' => '...'];
+function casia_config() {
+  $config = @include dirname(__DIR__) . '/casia-config.php';
+  return is_array($config) ? $config : [];
+}
+
+function get_json($url, $options = []) {
   $ch = curl_init($url);
-  curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20]);
+  curl_setopt_array($ch, $options + [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20]);
   $body = curl_exec($ch);
   $json = json_decode((string)$body, true);
   if (!is_array($json)) {
@@ -23,8 +29,15 @@ function get_json($url) {
   return $json;
 }
 
+// The key gets past ORK's bot filter (it isn't a login). POST keeps session tokens out of URLs and server logs, as ORK requires.
 function ork($call, $request) {
-  return get_json(ORK . '?' . http_build_query(['call' => $call, 'request' => $request]));
+  $key = casia_config()['ork_key'] ?? '';
+  if ($key === '') reply(500, ['error' => 'Server not set up: ork_key is missing from casia-config.php.']);
+  return get_json(ORK, [
+    CURLOPT_POSTFIELDS => http_build_query(['call' => $call, 'request' => $request]),
+    CURLOPT_HTTPHEADER => ['X-Ork-Key: ' . $key, 'X-ORK-Client: CASIA/1.0'],
+    CURLOPT_USERAGENT => 'CASIA/1.0 (+https://casia-polaris.com; admin@casia-polaris.com)',
+  ]);
 }
 
 // Reads the JSON POST body and stops with 401/403 unless its token is a live ORK session of an officer

@@ -10,13 +10,15 @@ Kiosk sign-in for Amtgard park days and events. A static page that talks to the 
 
 `signin.php` keeps self sign-in links in `casia-signin/` one folder above the web root (created on the first link). Players can only read a link's title and add one request per player (500 per link); everything else needs an officer's ORK session.
 
-## Jotform key (server setup, once)
+## Server keys (setup, once per site)
 
-Create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it):
+Create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it). Never commit it.
 
 ```php
-<?php return ['jotform_key' => 'YOUR-READ-ACCESS-KEY'];
+<?php return ['ork_key' => 'KEY-FROM-THE-ORK-ADMINS', 'jotform_key' => 'YOUR-READ-ACCESS-KEY'];
 ```
+
+`ork_key` lets the server through ORK's bot filter, and both PHP files need it. If a leak is suspected, tell the ORK admins at once.
 
 `waiver.php` only answers callers with a live ORK session that holds an officer authorization, and returns just found / not found.
 

@@ -1,7 +1,6 @@
 <?php
 // Kiosk waiver lookup. Checks the caller's ORK session, then searches the Polaris Jotform waivers here on the
 // server, so the Jotform key and other people's waiver data never reach the browser.
-// The key lives in casia-config.php one folder ABOVE the web root: <?php return ['jotform_key' => '...'];
 require __DIR__ . '/waiver_match.php';
 require __DIR__ . '/server_lib.php';
 header('Content-Type: application/json');
@@ -9,8 +8,8 @@ header('Cache-Control: no-store');
 
 const WAIVER_FORM_ID = '223244404626147';
 
-$config = @include dirname(__DIR__) . '/casia-config.php';
-if (!is_array($config) || empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: casia-config.php is missing.']);
+$config = casia_config();
+if (empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: jotform_key is missing from casia-config.php.']);
 
 [$in] = casia_require_officer();
 
