@@ -37,7 +37,7 @@ function el(tag, text, attrs = {}) {
 
 function show(sectionId) {
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== sectionId;
-  $id('btn-maint').hidden = sectionId !== 'kiosk';
+  $id('logout-item').hidden = !pm();
   // No About menu on the kiosk, so players can't wander off.
   $id('about-menu').hidden = sectionId === 'kiosk';
 }
@@ -455,14 +455,13 @@ $id('new-form').onsubmit = guard(async e => {
 
 // ---------- maintenance ----------
 
-// CASIA title is the home button: back to the kiosk (or start it over), or Setup/login if there's no kiosk yet.
-document.querySelector('.menu h1 button').onclick = () => {
+// CASIA title: from the kiosk it is the password-locked way into Maintenance; elsewhere it goes home to the kiosk (or Setup/login if there's no kiosk yet).
+document.querySelector('.menu h1 button').onclick = async () => {
   if (joinCode) return; // a player's own phone stays on the sign-in link
   if (!pm()) return show('login');
+  if (!$id('kiosk').hidden) { if (await confirmPm()) openMaint(); return; }
   settings() ? startKiosk() : openSetup();
 };
-
-$id('btn-maint').onclick =async () => { if (await confirmPm()) openMaint(); };
 $id('btn-setup').onclick = openSetup;
 $id('btn-kiosk').onclick = startKiosk;
 $id('btn-logout').onclick = () => { localStorage.removeItem('casia.pm'); jsork.logout(); $id('config-label').textContent = ''; show('login'); };
@@ -822,7 +821,7 @@ function renderAwardLog() {
 
 // Tabs above the list: Credits or Awards, over the same filtered people.
 function showPanel(id) {
-  for (const b of document.querySelectorAll('.blades button')) {
+  for (const b of document.querySelectorAll('.blades button[data-panel]')) {
     if (b.dataset.panel === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     $id(b.dataset.panel).hidden = b.dataset.panel !== id;
   }
@@ -832,7 +831,7 @@ function showPanel(id) {
   }
   drawHistory();
 }
-for (const b of document.querySelectorAll('.blades button')) b.onclick = () => showPanel(b.dataset.panel);
+for (const b of document.querySelectorAll('.blades button[data-panel]')) b.onclick = () => showPanel(b.dataset.panel);
 
 // ---------- bulk add ----------
 

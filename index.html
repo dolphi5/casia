@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <header>
@@ -14,10 +14,10 @@
       <li>Complete Amtgard Sign In Application, version BETA 1.0</li>
       <li><a href="https://ork.amtgard.com/orkui/index.php?Route=" target="_blank" rel="noopener">Amtgard ORK</a></li>
       <li><a href="mailto:admin@casia-polaris.com?subject=CASIA%20Feedback" target="_blank" rel="noopener">Feedback</a></li>
+      <li id="logout-item"><button id="btn-logout">Log out</button></li>
     </ul>
   </div>
   <span id="config-label"></span>
-  <button id="btn-maint" hidden>Maintenance</button>
 </header>
 
 <main>
@@ -126,12 +126,12 @@
   </section>
 
   <section id="maint" hidden>
+    <nav class="blades" aria-label="Screens">
+      <button type="button" id="btn-setup">Setup</button>
+      <button type="button" aria-current="page">Maintenance</button>
+      <button type="button" id="btn-kiosk">Kiosk</button>
+    </nav>
     <h2>Maintenance</h2>
-    <p>
-      <button id="btn-setup">Setup</button>
-      <button id="btn-kiosk">Back to kiosk</button>
-      <button id="btn-logout" class="secondary">Log out</button>
-    </p>
     <nav class="blades" aria-label="Maintenance">
       <button type="button" data-panel="p-credits" aria-current="page">Credits</button>
       <button type="button" data-panel="p-awards">Awards</button>
@@ -220,6 +220,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=2"></script>
 <script src="match.js?v=4"></script>
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>
