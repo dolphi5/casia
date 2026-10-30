@@ -9,6 +9,8 @@ const NEW_PLAYER_MS = 5000; // long enough to read the password instructions
 // jsork sets this only on login; a reopened tab skips login, and without it a stalled request never fails.
 $.ajaxSetup({ timeout: 20000 });
 
+jsork.CLIENT = 'CASIA/1.0'; // how the ORK admins see this app in their usage stats; the secret key stays server-side
+
 const $id = id => document.getElementById(id);
 const settings = () => JSON.parse(localStorage.getItem('casia.settings') || 'null');
 // Officer login is kept on the device so the kiosk survives a closed tab; boot drops it once ORK says it expired.
@@ -25,7 +27,7 @@ function ork(call, request, method = 'GET') {
       .fail((x, status) => reject(new Error(`${call}: ${status}`)));
   });
 }
-// ORK requires tokens and passwords in the POST body, never the URL. This hook covers ork() and jsork without editing jsork.
+// ORK requires tokens in the POST body, never the URL. jsork does this itself; this hook covers ork()'s GET calls.
 $.ajaxPrefilter(s => {
   if (s.url.startsWith(ORK) && s.type.toUpperCase() === 'GET' && CasiaMatch.carriesSecret(s.data)) s.type = 'POST';
 });
