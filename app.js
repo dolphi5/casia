@@ -144,9 +144,12 @@ async function confirmPm() {
 // ---------- setup ----------
 
 const setupForm = $id('setup-form');
+let setupDirty = false; // edited since Setup opened or was saved
+setupForm.oninput = () => { setupDirty = true; };
 
 async function openSetup() {
   show('setup');
+  setupDirty = false;
   // Maintenance and Kiosk need a saved setup.
   for (const b of document.querySelectorAll('#setup .screens button:not([aria-current])')) b.disabled = !settings();
   const s = settings() || { mode: 'park', parkId: pm().ParkId, date: today(), credits: 1 };
@@ -268,6 +271,7 @@ setupForm.onsubmit = async e => {
     date: f.date.value,
     credits: Number(f.credits.value),
   });
+  setupDirty = false;
   addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}`);
   startKiosk();
 };
@@ -463,7 +467,11 @@ document.querySelector('.menu h1 button').onclick = async () => {
 };
 // Setup / Maintenance / Kiosk tabs shown on both officer screens.
 const screens = { setup: openSetup, maint: openMaint, kiosk: startKiosk };
-for (const b of document.querySelectorAll('.screens button')) b.onclick = () => screens[b.dataset.screen]();
+for (const b of document.querySelectorAll('.screens button')) b.onclick = () => {
+  if (b.hasAttribute('aria-current')) return; // already here; a reload would drop unsaved edits
+  if (!$id('setup').hidden && setupDirty && !confirm('Discard unsaved setup changes?')) return;
+  screens[b.dataset.screen]();
+};
 $id('btn-logout').onclick = () => { localStorage.removeItem('casia.pm'); jsork.logout(); $id('config-label').textContent = ''; show('login'); };
 
 async function openMaint() {
