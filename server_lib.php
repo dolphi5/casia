@@ -35,6 +35,8 @@ function casia_db() {
   $db->exec('CREATE TABLE IF NOT EXISTS casia_log (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, logged_at DATETIME NOT NULL,
     officer_id INT NOT NULL, officer VARCHAR(100) NOT NULL, device_at VARCHAR(40) NOT NULL, type VARCHAR(40) NOT NULL,
     persona VARCHAR(100) NOT NULL, mundane_id INT NOT NULL, detail VARCHAR(500) NOT NULL)' . $table);
+  // Added after the first test-site table was created.
+  if (!$db->query("SHOW COLUMNS FROM casia_log LIKE 'device'")->fetch()) $db->exec("ALTER TABLE casia_log ADD device VARCHAR(100) NOT NULL DEFAULT ''");
   $db->exec('CREATE TABLE IF NOT EXISTS casia_link (code CHAR(24) PRIMARY KEY, officer_id INT NOT NULL, expires BIGINT NOT NULL,
     closed TINYINT NOT NULL DEFAULT 0, data TEXT NOT NULL, INDEX (officer_id))' . $table);
   $db->exec('CREATE TABLE IF NOT EXISTS casia_link_request (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, code CHAR(24) NOT NULL,
@@ -90,6 +92,7 @@ function casia_log_entry($e, $userId, $officer, $now) {
     'persona' => $text($e['persona'] ?? '', 100),
     'mundaneId' => (int)($e['mundaneId'] ?? 0),
     'detail' => $text($e['detail'] ?? '', 500),
+    'device' => $text($e['device'] ?? '', 100),
   ];
 }
 

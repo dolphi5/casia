@@ -44,7 +44,26 @@
     return Math.min(10, Math.max(0, ...ranks) + 1);
   }
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank };
+  // "Chrome on Windows" from a browser's user-agent string; iPhone/iPad come first because they also claim "Mac OS X".
+  function deviceLabel(ua) {
+    const first = pairs => (pairs.find(([re]) => re.test(ua)) || [null, 'Unknown'])[1];
+    return first([[/Edg/, 'Edge'], [/Firefox|FxiOS/, 'Firefox'], [/Chrome|CriOS/, 'Chrome'], [/Safari/, 'Safari']]) + ' on ' +
+      first([[/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, 'Android'], [/Windows/, 'Windows'], [/Mac OS X/, 'Mac'], [/Linux/, 'Linux']]);
+  }
+
+  // Personas and notes come from players, so a leading = + - @ is quoted to stop spreadsheets running it as a formula.
+  function toCsv(headers, rows) {
+    const cell = v => {
+      const s = String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&");
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    return [headers, ...rows].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  // Does this form-encoded ORK request carry a session token or password? Those must not travel in a URL.
+  const carriesSecret = data => /(^|&)(Token|request%5B(Token|Password)%5D)=/.test(String(data ?? ''));
+
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, deviceLabel, toCsv, carriesSecret };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);

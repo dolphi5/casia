@@ -54,9 +54,16 @@ function addLog(type, player, detail = '') {
   // ponytail: capped at 2000 entries in localStorage; the shared server log (log.php) keeps the full history.
   localStorage.setItem('casia.log', JSON.stringify(log.slice(0, 2000)));
   const pending = JSON.parse(localStorage.getItem('casia.pending') || '[]');
-  pending.push({ ...entry, officer: pm() && pm().Persona });
+  pending.push({ ...entry, officer: pm() && pm().Persona, device: deviceName() });
   localStorage.setItem('casia.pending', JSON.stringify(pending.slice(-2000)));
   flushLog();
+}
+
+// "Chrome on Windows · 3F9A": the random tag, kept on the device, tells apart two devices of the same kind.
+function deviceName() {
+  let tag = localStorage.getItem('casia.device');
+  if (!tag) localStorage.setItem('casia.device', tag = Math.random().toString(16).slice(2, 6).toUpperCase());
+  return `${CasiaMatch.deviceLabel(navigator.userAgent)} · ${tag}`;
 }
 
 // Sends this device's unsent entries to the shared server log; anything not accepted stays queued for the next try.
@@ -952,7 +959,7 @@ async function renderServerLog() {
     if (d.error) throw new Error(d.error);
     $id('s-log').replaceChildren(...d.entries.map(l => {
       const tr = el('tr');
-      for (const v of [new Date(l.at).toLocaleString(), l.officer, l.type, l.persona, l.detail]) tr.append(el('td', v));
+      for (const v of [new Date(l.at).toLocaleString(), l.device, l.officer, l.type, l.persona, l.detail]) tr.append(el('td', v));
       return tr;
     }));
     const waiting = JSON.parse(localStorage.getItem('casia.pending') || '[]').length;
@@ -960,6 +967,26 @@ async function renderServerLog() {
   } catch (err) { msg('s-log-msg', 'Could not load the shared log: ' + errText(err)); }
 }
 $id('btn-s-log').onclick = renderServerLog;
+
+// The BOM makes Excel read names like "Élan" as UTF-8.
+function downloadCsv(name, headers, rows) {
+  const url = URL.createObjectURL(new Blob(['﻿' + CasiaMatch.toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }));
+  el('a', null, { href: url, download: `${name}-${today()}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$id('btn-m-log-csv').onclick = () => downloadCsv('casia-device-log', ['When', 'What', 'Persona', 'Mundane ID', 'Detail'],
+  JSON.parse(localStorage.getItem('casia.log') || '[]').map(l => [l.at, l.type, l.persona, l.mundaneId, l.detail]));
+
+$id('btn-s-log-csv').onclick = async () => {
+  try {
+    const r = await fetch('log.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, read: 50000 }) });
+    const d = await r.json().catch(() => ({ error: `log.php: HTTP ${r.status}` }));
+    if (d.error) throw new Error(d.error);
+    downloadCsv('casia-all-devices-log', ['When', 'Device', 'Officer', 'Officer ID', 'What', 'Persona', 'Mundane ID', 'Detail', 'Device clock'],
+      d.entries.map(l => [new Date(l.at).toLocaleString(), l.device, l.officer, l.officer_id, l.type, l.persona, l.mundane_id, l.detail, l.device_at]));
+  } catch (err) { msg('s-log-msg', 'Could not download the shared log: ' + errText(err)); }
+};
 
 // ---------- self sign-in links (signin.php) ----------
 // Players open ?join=CODE on their own phone and ask to be signed in; nothing reaches the ORK until an officer

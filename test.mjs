@@ -1,7 +1,7 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, deviceLabel, toCsv, carriesSecret } = createRequire(import.meta.url)('./match.js');
 
 assert.deepEqual(parseBulk('Kismit,Healer\r\n\n# note\n  Bayrd , Wizard , 3 \nLonely'), [
   { persona: 'Kismit', className: 'Healer', credits: null },
@@ -39,4 +39,19 @@ assert.equal(nextRank([{ AwardId: 5, Rank: 10 }], 5), 10, 'capped at 10');
 assert.equal(sameKingdom({ KingdomId: 27 }, '27'), true);
 assert.equal(sameKingdom({ KingdomId: 10 }, 27), false);
 assert.equal(sameKingdom({ KingdomId: 0 }, 0), false, 'unknown kingdom is never "same"');
+assert.equal(deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36'), 'Chrome on Windows');
+assert.equal(deviceLabel('Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/130.0 Safari/537.36 Edg/130.0'), 'Edge on Windows');
+assert.equal(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'), 'Safari on iPhone');
+assert.equal(deviceLabel('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36'), 'Chrome on Android');
+assert.equal(deviceLabel('x'), 'Unknown on Unknown');
+
+assert.equal(toCsv(['A', 'B'], [['x,y', 'say "hi"'], ['line\nbreak', null]]), 'A,B\r\n"x,y","say ""hi"""\r\n"line\nbreak",\r\n', 'csv quoting');
+assert.equal(toCsv(['A'], [['=HYPERLINK("x")'], ['-1+1'], ['@me'], ['Sir =Bob']]), 'A\r\n"\'=HYPERLINK(""x"")"\r\n\'-1+1\r\n\'@me\r\nSir =Bob\r\n', 'csv formulas neutralised');
+
+assert.equal(carriesSecret('call=Authorization%2FAuthorize&request%5BUserName%5D=a&request%5BPassword%5D=b'), true, 'password');
+assert.equal(carriesSecret('call=X&request%5BToken%5D=t'), true, 'token in request');
+assert.equal(carriesSecret('call=SearchService%2FPlayer&type=All&Token=t'), true, 'top-level token');
+assert.equal(carriesSecret('call=Park%2FGetParkShortInfo&request%5BParkId%5D=1'), false, 'plain read stays GET');
+assert.equal(carriesSecret('call=X&search=request%5BToken%5D%3D'), false, 'text that merely mentions Token');
+assert.equal(carriesSecret(undefined), false);
 console.log('ok');
