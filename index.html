@@ -32,6 +32,11 @@
   </section>
 
   <section id="setup" hidden>
+    <nav class="blades screens" aria-label="Screens">
+      <button type="button" data-screen="setup" aria-current="page">Setup</button>
+      <button type="button" data-screen="maint">Maintenance</button>
+      <button type="button" data-screen="kiosk">Kiosk</button>
+    </nav>
     <h2>Setup</h2>
     <form id="setup-form">
       <fieldset>
@@ -126,10 +131,10 @@
   </section>
 
   <section id="maint" hidden>
-    <nav class="blades" aria-label="Screens">
-      <button type="button" id="btn-setup">Setup</button>
-      <button type="button" aria-current="page">Maintenance</button>
-      <button type="button" id="btn-kiosk">Kiosk</button>
+    <nav class="blades screens" aria-label="Screens">
+      <button type="button" data-screen="setup">Setup</button>
+      <button type="button" data-screen="maint" aria-current="page">Maintenance</button>
+      <button type="button" data-screen="kiosk">Kiosk</button>
     </nav>
     <h2>Maintenance</h2>
     <nav class="blades" aria-label="Maintenance">

@@ -147,6 +147,8 @@ const setupForm = $id('setup-form');
 
 async function openSetup() {
   show('setup');
+  // Maintenance and Kiosk need a saved setup.
+  for (const b of document.querySelectorAll('#setup .screens button:not([aria-current])')) b.disabled = !settings();
   const s = settings() || { mode: 'park', parkId: pm().ParkId, date: today(), credits: 1 };
   setupForm.mode.value = s.mode;
   setupForm.date.value = s.date || today();
@@ -455,15 +457,13 @@ $id('new-form').onsubmit = guard(async e => {
 
 // ---------- maintenance ----------
 
-// CASIA title: from the kiosk it is the password-locked way into Maintenance; elsewhere it goes home to the kiosk (or Setup/login if there's no kiosk yet).
+// CASIA title on the kiosk is the password-locked way into Maintenance; elsewhere it only opens the About menu.
 document.querySelector('.menu h1 button').onclick = async () => {
-  if (joinCode) return; // a player's own phone stays on the sign-in link
-  if (!pm()) return show('login');
-  if (!$id('kiosk').hidden) { if (await confirmPm()) openMaint(); return; }
-  settings() ? startKiosk() : openSetup();
+  if (!$id('kiosk').hidden && await confirmPm()) openMaint();
 };
-$id('btn-setup').onclick = openSetup;
-$id('btn-kiosk').onclick = startKiosk;
+// Setup / Maintenance / Kiosk tabs shown on both officer screens.
+const screens = { setup: openSetup, maint: openMaint, kiosk: startKiosk };
+for (const b of document.querySelectorAll('.screens button')) b.onclick = () => screens[b.dataset.screen]();
 $id('btn-logout').onclick = () => { localStorage.removeItem('casia.pm'); jsork.logout(); $id('config-label').textContent = ''; show('login'); };
 
 async function openMaint() {
