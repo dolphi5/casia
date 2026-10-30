@@ -27,7 +27,7 @@ function casia_db() {
   // Database errors go to the server's error log; the browser gets a plain message. An open transaction rolls back on exit.
   set_exception_handler(function ($e) {
     error_log('CASIA: ' . $e->getMessage());
-    reply(500, ['error' => 'The CASIA database is not available. Please try again.']);
+    reply(500, ['error' => 'The CASIA database is not available. Please try again. (code ' . $e->getCode() . ')']);
   });
   $db = new PDO('mysql:host=localhost;dbname=' . $c['db_name'] . ';charset=utf8mb4', $c['db_user'], $c['db_pass'],
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
