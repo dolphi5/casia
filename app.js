@@ -63,8 +63,11 @@ function addLog(type, player, detail = '') {
   flushLog();
 }
 
-// "Chrome on Windows · 3F9A": the random tag, kept on the device, tells apart two devices of the same kind.
+// The name set in Setup, else "Chrome on Windows · 3F9A": the random tag, kept on the device, tells apart two of the same kind.
+// Kept apart from casia.settings because a park officer's login replaces those.
 function deviceName() {
+  const named = localStorage.getItem('casia.deviceName');
+  if (named) return named;
   let tag = localStorage.getItem('casia.device');
   if (!tag) localStorage.setItem('casia.device', tag = Math.random().toString(16).slice(2, 6).toUpperCase());
   return `${CasiaMatch.deviceLabel(navigator.userAgent)} · ${tag}`;
@@ -167,6 +170,7 @@ async function openSetup() {
   setupForm.mode.value = s.mode;
   setupForm.date.value = s.date || today();
   setupForm.credits.value = s.credits || 1;
+  setupForm.deviceName.value = localStorage.getItem('casia.deviceName') || '';
   document.body.className = 'mode-' + s.mode;
   msg('setup-msg', 'Loading kingdom parks and events…');
   try {
@@ -272,6 +276,7 @@ setupForm.onsubmit = async e => {
   const mode = f.mode.value;
   if (mode === 'event' && !f.detailId.value) return msg('setup-msg', 'Choose an event and occurrence.');
   if (mode === 'park' && !f.parkId.value) return msg('setup-msg', 'Choose the park.');
+  localStorage.setItem('casia.deviceName', f.deviceName.value.trim());
   saveSettings({
     mode,
     parkId: Number(f.parkId.value),
