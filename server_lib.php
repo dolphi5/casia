@@ -11,10 +11,35 @@ function reply($code, $body) {
 // Last non-JSON reply, so errors can say what actually came back (HTTP status / curl error).
 $GLOBALS['casia_last_fail'] = '';
 
-// casia-config.php sits one folder ABOVE the web root: <?php return ['ork_key' => '...', 'jotform_key' => '...'];
+// casia-config.php sits one folder ABOVE the web root and holds only keys, never data (that folder isn't backed up):
+// <?php return ['ork_key' => '...', 'jotform_key' => '...', 'db_name' => '...', 'db_user' => '...', 'db_pass' => '...'];
 function casia_config() {
   $config = @include dirname(__DIR__) . '/casia-config.php';
   return is_array($config) ? $config : [];
+}
+
+// This site's MySQL database (test and live each have their own). Tables are created on first use.
+function casia_db() {
+  static $db = null;
+  if ($db) return $db;
+  $c = casia_config();
+  if (empty($c['db_name']) || empty($c['db_user']) || !isset($c['db_pass'])) reply(500, ['error' => 'Server not set up: database settings are missing from casia-config.php.']);
+  // Database errors go to the server's error log; the browser gets a plain message. An open transaction rolls back on exit.
+  set_exception_handler(function ($e) {
+    error_log('CASIA: ' . $e->getMessage());
+    reply(500, ['error' => 'The CASIA database is not available. Please try again.']);
+  });
+  $db = new PDO('mysql:host=localhost;dbname=' . $c['db_name'] . ';charset=utf8mb4', $c['db_user'], $c['db_pass'],
+    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
+  $table = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+  $db->exec('CREATE TABLE IF NOT EXISTS casia_log (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, logged_at DATETIME NOT NULL,
+    officer_id INT NOT NULL, officer VARCHAR(100) NOT NULL, device_at VARCHAR(40) NOT NULL, type VARCHAR(40) NOT NULL,
+    persona VARCHAR(100) NOT NULL, mundane_id INT NOT NULL, detail VARCHAR(500) NOT NULL)' . $table);
+  $db->exec('CREATE TABLE IF NOT EXISTS casia_link (code CHAR(24) PRIMARY KEY, officer_id INT NOT NULL, expires BIGINT NOT NULL,
+    closed TINYINT NOT NULL DEFAULT 0, data TEXT NOT NULL, INDEX (officer_id))' . $table);
+  $db->exec('CREATE TABLE IF NOT EXISTS casia_link_request (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, code CHAR(24) NOT NULL,
+    mundane_id INT NOT NULL, data TEXT NOT NULL, UNIQUE (code, mundane_id))' . $table);
+  return $db;
 }
 
 function get_json($url, $options = []) {

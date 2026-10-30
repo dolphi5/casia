@@ -4,18 +4,19 @@ Kiosk sign-in for Amtgard park days and events. A static page that talks to the 
 
 ## Shared log
 
-`log.php` appends every device's log entries to `casia-log.jsonl` one folder above the web root (created on first write, so each site — test and live — has its own). Officers only, same ORK check as `waiver.php`. Devices queue entries while offline and send them later.
+`log.php` stores every device's log entries in the site's MySQL database, so each site (test and live) has its own. Officers only, same ORK check as `waiver.php`. Devices queue entries while offline and send them later.
 
 ## Self sign-in links
 
-`signin.php` keeps self sign-in links in `casia-signin/` one folder above the web root (created on the first link). Players can only read a link's title and add one request per player (500 per link); everything else needs an officer's ORK session.
+`signin.php` keeps self sign-in links in the site's MySQL database. Players can only read a link's title and add one request per player (500 per link); everything else needs an officer's ORK session.
 
 ## Server keys (setup, once per site)
 
-Create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it). Never commit it.
+Create a MySQL database for the site in hPanel (one each for test and live; tables are created on first use). Then create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it). Never commit it. Hostinger doesn't back up that folder, so keep these values in a password manager, and keep all data in MySQL.
 
 ```php
-<?php return ['ork_key' => 'KEY-FROM-THE-ORK-ADMINS', 'jotform_key' => 'YOUR-READ-ACCESS-KEY'];
+<?php return ['ork_key' => 'KEY-FROM-THE-ORK-ADMINS', 'jotform_key' => 'YOUR-READ-ACCESS-KEY',
+  'db_name' => 'DATABASE', 'db_user' => 'DATABASE-USER', 'db_pass' => 'DATABASE-PASSWORD'];
 ```
 
 `ork_key` lets the server through ORK's bot filter, and both PHP files need it. If a leak is suspected, tell the ORK admins at once.
