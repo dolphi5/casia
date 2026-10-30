@@ -3,7 +3,8 @@
 
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
-const RESET_MS = 5000;
+const RESET_MS = 3000;
+const NEW_PLAYER_MS = 5000; // long enough to read the password instructions
 
 // jsork sets this only on login; a reopened tab skips login, and without it a stalled request never fails.
 $.ajaxSetup({ timeout: 20000 });
@@ -159,7 +160,7 @@ async function confirmPm() {
 
 const setupForm = $id('setup-form');
 let setupDirty = false; // edited since Setup opened or was saved
-setupForm.oninput = () => { setupDirty = true; };
+setupForm.oninput = () => { setupDirty = true; msg('setup-msg'); };
 
 async function openSetup() {
   show('setup');
@@ -236,7 +237,7 @@ $id('btn-new-event').onclick = async () => {
     f.date.value = start.slice(0, 10);
     f.newName.value = f.newStart.value = f.newEnd.value = '';
     $id('new-event').open = false;
-    msg('setup-msg', `Created "${name}". Check the date and credits, then Save & start kiosk.`);
+    msg('setup-msg', `Created "${name}". Check the date and credits, then Save.`);
   } catch (err) {
     msg('setup-msg', 'Could not create the event: ' + errText(err));
   } finally {
@@ -289,7 +290,8 @@ setupForm.onsubmit = async e => {
   });
   setupDirty = false;
   addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}`);
-  startKiosk();
+  renderConfigLabel();
+  msg('setup-msg', 'Saved.');
 };
 
 // ---------- kiosk ----------
@@ -324,11 +326,11 @@ function resetKiosk() {
   $id('search-form').term.focus();
 }
 
-function done(text, sub = '') {
+function done(text, sub = '', ms = RESET_MS) {
   $id('done-text').textContent = text;
   $id('done-sub').textContent = sub;
   kioskStep('k-done');
-  resetTimer = setTimeout(resetKiosk, RESET_MS);
+  resetTimer = setTimeout(resetKiosk, ms);
 }
 
 // Wraps a kiosk action so any failure shows on screen instead of silently stalling.
@@ -340,10 +342,14 @@ for (const b of document.querySelectorAll('#kiosk .cancel')) b.onclick = resetKi
 
 $id('search-form').onsubmit = guard(async e => {
   e.preventDefault();
+  clearTimeout(searchTimer);
   const term = e.target.term.value.trim();
   msg('kiosk-msg', 'Searching…');
   const results = await jsork.searchservice.searchPlayer(term);
   if (e.target.term.value.trim() !== term) return; // a newer search is on its way
+  // Only on Enter/Search (type-ahead has no submitter), so "Kis" can't grab that player while someone types "Kismit".
+  const exact = e.submitter && CasiaMatch.exactPlayer(results, term);
+  if (exact) return pick(exact.MundaneId);
   msg('kiosk-msg', results.length ? '' : 'No one found. Try another spelling, or tap "I\'m new".');
   $id('results').replaceChildren(...results.map(r => playerChoice(r, guard(() => pick(r.MundaneId)))));
 });
@@ -445,7 +451,8 @@ async function submit(p, c) {
   const after = jsork._priv.levelForCredits(c.total + s.credits);
   done(`Welcome, ${p.Persona}!`,
     (after > before ? `Level up! You're now a level ${after} ${c.ClassName}. ` : `${c.ClassName} · ${c.total + s.credits} credits. `) +
-    (p.isNew ? `Set your ORK password with "Forgot password" at ork.amtgard.com using ${p.Email || 'your email'}.` : ''));
+    (p.isNew ? `Set your ORK password with "Forgot password" at ork.amtgard.com using ${p.Email || 'your email'}.` : ''),
+    p.isNew ? NEW_PLAYER_MS : RESET_MS);
 }
 
 // ---------- new player ----------
