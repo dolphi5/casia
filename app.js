@@ -24,6 +24,10 @@ function ork(call, request, method = 'GET') {
       .fail((x, status) => reject(new Error(`${call}: ${status}`)));
   });
 }
+// ORK requires tokens and passwords in the POST body, never the URL. This hook covers ork() and jsork without editing jsork.
+$.ajaxPrefilter(s => {
+  if (s.url.startsWith(ORK) && s.type.toUpperCase() === 'GET' && CasiaMatch.carriesSecret(s.data)) s.type = 'POST';
+});
 const ok = d => d && (d.Status === 0 || d.Status === true || (d.Status && d.Status.Status === 0));
 const errText = e => (e && ((e.Status && (e.Status.Detail || e.Status.Error)) || e.Detail || e.Error || e.message)) || String(e);
 const msg = (id, text) => { $id(id).textContent = text || ''; };
