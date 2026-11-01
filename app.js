@@ -498,7 +498,7 @@ document.querySelector('.menu h1 button').onclick = async () => {
 };
 // Setup / Maintenance / Kiosk tabs shown on both officer screens.
 const screens = { setup: openSetup, maint: openMaint, kiosk: startKiosk };
-for (const b of document.querySelectorAll('.screens button')) b.onclick = () => {
+for (const b of document.querySelectorAll('.screens button[data-screen]')) b.onclick = () => {
   if (b.hasAttribute('aria-current')) return; // already here; a reload would drop unsaved edits
   if (!$id('setup').hidden && setupDirty && !confirm('Discard unsaved setup changes?')) return;
   screens[b.dataset.screen]();

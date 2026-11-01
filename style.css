@@ -43,11 +43,13 @@ th[aria-sort=descending]::after { content: ' ▼'; }
 .blades { display: flex; gap: .3rem; border-bottom: 2px solid #23395b; margin: 1rem 0 .5rem; }
 .blades button { margin: 0; border-radius: 6px 6px 0 0; background: #dde3ec; color: #23395b; }
 .blades button[aria-current] { background: #23395b; color: #fff; }
-/* Credits/Awards hang down from the screen tabs' line, starting under the Maintenance tab (subgrid shares the tab columns). */
-.tab-stack { display: grid; grid-template-columns: auto auto auto 1fr; column-gap: .3rem; margin: 1rem 0 .5rem; }
-.tab-stack .screens { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; margin: 0; }
-.blades.down { grid-column: 2 / -1; border: 0; margin: 0; }
-.blades.down button { border-radius: 0 0 6px 6px; padding: .5rem 1.2rem; }
+/* Credits/Awards are two half-height flags on the Maintenance tab's right edge. */
+.with-flags { display: flex; }
+.with-flags > button { border-top-right-radius: 0; }
+.blades.flags { flex-direction: column; gap: 1px; border: 0; margin: 0; }
+.blades.flags button { flex: 1; padding: 0 .7rem; font-size: .75rem; line-height: 1; text-align: left; border-radius: 0 5px 5px 0; }
+/* Narrower tabs so the flags still fit on one line on a phone. */
+@media (max-width: 600px) { .screens > button, .with-flags > button { padding-inline: .7rem; } }
 #aw-table input[type=number] { width: 4.5em; }
 button.small { padding: .2rem .7rem; font-size: .8rem; vertical-align: middle; }
 /* About 20 rows tall, then scrolls under a fixed header. */
