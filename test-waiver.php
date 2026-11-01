@@ -44,4 +44,8 @@ check(!casia_ork_ok(['Status' => 5]) && !casia_ork_ok(['Status' => ['Status' => 
 check(casia_ork_error(['Status' => 5, 'Error' => 'No']) === 'No' && casia_ork_error(['Status' => ['Status' => 5, 'Detail' => 'Why']]) === 'Why', 'ork: error text');
 check(casia_link_is_for_event('{"setup":{"mode":"event","eventId":3}}', 3), 'link: matches its event');
 check(!casia_link_is_for_event('{"setup":{"mode":"event","eventId":33}}', 3) && !casia_link_is_for_event('{"setup":{"mode":"park"}}', 3) && !casia_link_is_for_event('bad', 3), 'link: other events, park days and bad data do not match');
+check(casia_attendance_count(['Status' => ['Status' => 0], 'Attendance' => [[], []]]) === 2, 'attendance: counts rows');
+check(casia_attendance_count(['Status' => ['Status' => 5]]) === 0 && casia_attendance_count(null) === null, 'attendance: no rows is 0, no reply is null');
+check(casia_signin_warning(0, 0) === null, 'warning: none without sign-ins');
+check(str_contains(casia_signin_warning(2, 0), '2 in the ORK') && str_contains(casia_signin_warning(0, 1), '1 sign-in link request)') && str_contains(casia_signin_warning(1, 3), '1 in the ORK, 3 sign-in link requests'), 'warning: says what exists');
 echo "ok\n";

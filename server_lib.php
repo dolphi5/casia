@@ -56,6 +56,21 @@ function casia_ork_error($r) {
   return $s['Detail'] ?? $s['Error'] ?? 'unknown error';
 }
 
+// Rows in a Report/AttendanceForEvent reply, or null for no reply. The ORK answers an error status when there are no
+// rows, the same as for a failed query, so that counts as 0; DeleteEventDetail's own attendance check still applies.
+function casia_attendance_count($r) {
+  return is_array($r) ? count($r['Attendance'] ?? []) : null;
+}
+
+// The warning that stops a delete, or null if the event has no sign-ins.
+function casia_signin_warning($attendance, $requests) {
+  $parts = array_filter([
+    $attendance ? "$attendance in the ORK" : '',
+    $requests ? "$requests sign-in link request" . ($requests === 1 ? '' : 's') : '',
+  ]);
+  return $parts ? 'Not deleted: this event has sign-ins (' . implode(', ', $parts) . ').' : null;
+}
+
 // Is this stored casia_link.data a link for that ORK event?
 function casia_link_is_for_event($data, $eventId) {
   $link = json_decode($data, true);

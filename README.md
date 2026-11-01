@@ -12,7 +12,7 @@ Kiosk sign-in for Amtgard park days and events. A static page that talks to the 
 
 ## Deleting events
 
-The ORK doesn't record which app made an event, so `event.php` keeps the IDs of events this site created in its MySQL database. Setup shows "Delete this event" only for those. It refuses an event with more than one occurrence or with sign-in requests waiting, and the ORK refuses one with attendance or if the officer lacks the grant. Deleting also closes the event's open links.
+The ORK doesn't record which app made an event, so `event.php` keeps the IDs of events this site created in its MySQL database. Setup shows "Delete this event" only for those. If the event has sign-ins (ORK attendance, or requests on any of its links, even closed ones), it deletes nothing and shows a warning. It also refuses an event with more than one occurrence, and the ORK refuses if the officer lacks the grant. Deleting also closes the event's open links.
 
 ## Server keys (setup, once per site)
 

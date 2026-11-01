@@ -276,11 +276,15 @@ async function loadCasiaEvents() {
 $id('btn-del-event').onclick = async () => {
   const eventId = Number(setupForm.eventId.value);
   const name = setupForm.eventId.selectedOptions[0].textContent;
-  if (!confirm(`Delete "${name}" and its occurrence from the ORK? This can't be undone, and unsaved Setup changes will be lost.`)) return;
   const btn = $id('btn-del-event');
   btn.disabled = true;
-  msg('setup-msg', 'Deleting the event…');
+  msg('setup-msg', 'Checking the event for sign-ins…');
   try {
+    const { warning } = await eventApi({ action: 'check', eventId });
+    if (warning) return msg('setup-msg', warning);
+    msg('setup-msg');
+    if (!confirm(`Delete "${name}" and its occurrence from the ORK? This can't be undone, and unsaved Setup changes will be lost.`)) return;
+    msg('setup-msg', 'Deleting the event…');
     await eventApi({ action: 'delete', eventId });
     addLog('event-deleted', null, `${name} (event ${eventId})`);
     // A saved setup for this event would credit sign-ins to nothing.
