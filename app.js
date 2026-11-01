@@ -180,6 +180,7 @@ async function openSetup() {
     await loadParks(s.parkId || pm().ParkId, s.parkName);
     await loadEvents(s.eventId, s.eventName);
     await loadOccurrences(setupForm.detailId, setupForm.eventId.value, s.detailId);
+    await loadCasiaEvents();
     msg('setup-msg');
   } catch (err) {
     msg('setup-msg', 'Could not load parks/events: ' + errText(err));
@@ -230,6 +231,9 @@ $id('btn-new-event').onclick = async () => {
     const ev = await ork('Event/CreateEvent', { Token: jsork.TOKEN, KingdomId: pm().KingdomId, ParkId: hostPark, Name: name }, 'POST');
     const eventId = ok(ev) && newId(ev);
     if (!eventId) throw ev;
+    // Recorded before the occurrence, so an event left without dates can still be deleted here.
+    const recorded = await eventApi({ action: 'created', eventId }).then(() => true, () => false);
+    if (recorded) casiaEvents.add(eventId);
     const det = await ork('Event/CreateEventDetails', { Token: jsork.TOKEN, EventId: eventId, Current: 1, AtParkId: hostPark,
       EventStart: orkDateTime(start), EventEnd: orkDateTime(end), Description: '' }, 'POST');
     if (!ok(det)) throw new Error(`event ${eventId} was created, but not its dates (${errText(det)}). Add them in the ORK.`);
@@ -239,7 +243,8 @@ $id('btn-new-event').onclick = async () => {
     f.date.value = start.slice(0, 10);
     f.newName.value = f.newStart.value = f.newEnd.value = '';
     $id('new-event').open = false;
-    msg('setup-msg', `Created "${name}". Check the date and credits, then Save.`);
+    showDeleteEvent();
+    msg('setup-msg', `Created "${name}". Check the date and credits, then Save.` + (recorded ? '' : ' CASIA could not record it, so it can only be deleted in the ORK.'));
   } catch (err) {
     msg('setup-msg', 'Could not create the event: ' + errText(err));
   } finally {
@@ -248,6 +253,48 @@ $id('btn-new-event').onclick = async () => {
 };
 // Enter in the new-event name creates the event instead of saving Setup.
 setupForm.newName.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $id('btn-new-event').click(); } };
+
+// ---------- deleting events this site created (event.php) ----------
+
+let casiaEvents = new Set();
+
+async function eventApi(body) {
+  const r = await fetch('event.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, ...body }) });
+  const d = await r.json().catch(() => ({ error: `event.php: HTTP ${r.status}` }));
+  if (d.error) throw new Error(d.error);
+  return d;
+}
+
+const showDeleteEvent = () => { $id('btn-del-event').hidden = !casiaEvents.has(Number(setupForm.eventId.value)); };
+
+// If this can't load, the button stays hidden; Setup still works without it.
+async function loadCasiaEvents() {
+  casiaEvents = await eventApi({ action: 'list' }).then(d => new Set(d.events), () => new Set());
+  showDeleteEvent();
+}
+
+$id('btn-del-event').onclick = async () => {
+  const eventId = Number(setupForm.eventId.value);
+  const name = setupForm.eventId.selectedOptions[0].textContent;
+  if (!confirm(`Delete "${name}" and its occurrence from the ORK? This can't be undone, and unsaved Setup changes will be lost.`)) return;
+  const btn = $id('btn-del-event');
+  btn.disabled = true;
+  msg('setup-msg', 'Deleting the event…');
+  try {
+    await eventApi({ action: 'delete', eventId });
+    addLog('event-deleted', null, `${name} (event ${eventId})`);
+    // A saved setup for this event would credit sign-ins to nothing.
+    const s = settings();
+    const wasSaved = s && Number(s.eventId) === eventId;
+    if (wasSaved) { localStorage.removeItem('casia.settings'); renderConfigLabel(); }
+    await openSetup();
+    msg('setup-msg', `Deleted "${name}".` + (wasSaved ? ' It was the saved setup, so choose a new one.' : ''));
+  } catch (err) {
+    msg('setup-msg', 'Could not delete the event: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 // Fills a <select> with an event's calendar occurrences, newest first.
 async function loadOccurrences(select, eventId, selectedId) {
@@ -266,6 +313,7 @@ for (const r of setupForm.mode) r.onchange = () => {
   if (setupForm.mode.value === 'park') setupForm.date.value = today();
 };
 setupForm.eventId.onchange = async () => {
+  showDeleteEvent();
   const details = await loadOccurrences(setupForm.detailId, setupForm.eventId.value);
   if (details[0]) setupForm.date.value = details[0].EventStart.slice(0, 10);
 };

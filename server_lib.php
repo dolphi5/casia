@@ -41,7 +41,25 @@ function casia_db() {
     closed TINYINT NOT NULL DEFAULT 0, data TEXT NOT NULL, INDEX (officer_id))' . $table);
   $db->exec('CREATE TABLE IF NOT EXISTS casia_link_request (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, code CHAR(24) NOT NULL,
     mundane_id INT NOT NULL, data TEXT NOT NULL, UNIQUE (code, mundane_id))' . $table);
+  $db->exec('CREATE TABLE IF NOT EXISTS casia_event (event_id INT PRIMARY KEY, officer_id INT NOT NULL, created_at DATETIME NOT NULL)' . $table);
   return $db;
+}
+
+function casia_ork_ok($r) {
+  $s = is_array($r) ? ($r['Status'] ?? null) : null;
+  return $s === 0 || $s === true || (is_array($s) && ($s['Status'] ?? null) === 0);
+}
+
+function casia_ork_error($r) {
+  if (!is_array($r)) return 'no reply from the ORK: ' . $GLOBALS['casia_last_fail'];
+  $s = is_array($r['Status'] ?? null) ? $r['Status'] : $r;
+  return $s['Detail'] ?? $s['Error'] ?? 'unknown error';
+}
+
+// Is this stored casia_link.data a link for that ORK event?
+function casia_link_is_for_event($data, $eventId) {
+  $link = json_decode($data, true);
+  return (int)($link['setup']['eventId'] ?? 0) === $eventId;
 }
 
 function get_json($url, $options = []) {

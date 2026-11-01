@@ -54,6 +54,7 @@
         <label>Ends <input name="newEnd" type="datetime-local"></label>
         <button type="button" id="btn-new-event">Create event in the ORK</button>
       </details>
+      <button type="button" id="btn-del-event" class="secondary event-only" hidden>Delete this event</button>
       <label>Date <input name="date" type="date" required></label>
       <label>Credits per sign-in <input name="credits" type="number" min="1" max="10" step="1" value="1" required></label>
       <label>Device name <input name="deviceName" maxlength="100" placeholder="Optional, e.g. Front table tablet"></label>
@@ -226,6 +227,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
 <script src="match.js?v=5"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

@@ -39,4 +39,9 @@ check(is_string(casia_link_from_setup(['mode' => 'park', 'parkId' => 12, 'date' 
 $r = casia_signin_request(['mundaneId' => '42', 'persona' => ' Bayrd ', 'classId' => 3, 'className' => ['x']], 'T');
 check(is_array($r) && $r['mundaneId'] === 42 && $r['persona'] === 'Bayrd' && $r['className'] === '', 'request: cleaned');
 check(is_string(casia_signin_request(['mundaneId' => 42, 'persona' => 'Bayrd'], 'T')), 'request: needs a class');
+check(casia_ork_ok(['Status' => 0]) && casia_ork_ok(['Status' => ['Status' => 0]]), 'ork: both success shapes');
+check(!casia_ork_ok(['Status' => 5]) && !casia_ork_ok(['Status' => ['Status' => 5]]) && !casia_ork_ok(null) && !casia_ork_ok([]), 'ork: refusal or no reply is not success');
+check(casia_ork_error(['Status' => 5, 'Error' => 'No']) === 'No' && casia_ork_error(['Status' => ['Status' => 5, 'Detail' => 'Why']]) === 'Why', 'ork: error text');
+check(casia_link_is_for_event('{"setup":{"mode":"event","eventId":3}}', 3), 'link: matches its event');
+check(!casia_link_is_for_event('{"setup":{"mode":"event","eventId":33}}', 3) && !casia_link_is_for_event('{"setup":{"mode":"park"}}', 3) && !casia_link_is_for_event('bad', 3), 'link: other events, park days and bad data do not match');
 echo "ok\n";

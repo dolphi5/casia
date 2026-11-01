@@ -10,6 +10,10 @@ Kiosk sign-in for Amtgard park days and events. A static page that talks to the 
 
 `signin.php` keeps self sign-in links in the site's MySQL database. Players can only read a link's title and add one request per player (500 per link); everything else needs an officer's ORK session.
 
+## Deleting events
+
+The ORK doesn't record which app made an event, so `event.php` keeps the IDs of events this site created in its MySQL database. Setup shows "Delete this event" only for those. It refuses an event with more than one occurrence or with sign-in requests waiting, and the ORK refuses one with attendance or if the officer lacks the grant. Deleting also closes the event's open links.
+
 ## Server keys (setup, once per site)
 
 Create a MySQL database for the site in hPanel (one each for test and live; tables are created on first use). Then create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it). Never commit it. Hostinger doesn't back up that folder, so keep these values in a password manager, and keep all data in MySQL.
