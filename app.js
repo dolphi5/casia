@@ -981,6 +981,23 @@ function renderBulk() {
         { value: String(r.MundaneId) })));
     who.value = b.mundaneId;
     who.onchange = () => { b.mundaneId = who.value; };
+    // Re-looks up this row only; Enter or leaving the box runs it. An added row is already in the ORK, so it has nothing to change.
+    const again = el('input', null, { type: 'search', placeholder: 'Search', ariaLabel: `Search again for ${b.line.persona}`, hidden: b.status === 'Added' });
+    again.onchange = async () => {
+      const term = again.value.trim();
+      if (term.length < 2) return msg('bulk-msg', 'Type at least 2 letters to search.');
+      again.disabled = true;
+      try {
+        const results = await jsork.searchservice.searchPlayer(term);
+        Object.assign(b, { line: { ...b.line, persona: term }, results, status: '',
+          mundaneId: String((CasiaMatch.exactPlayer(results, term) || {}).MundaneId || '') });
+        msg('bulk-msg', results.length ? `${results.length} found for "${term}". Check that row's Player.` : `No one found for "${term}".`);
+        renderBulk();
+      } catch (err) {
+        again.disabled = false;
+        msg('bulk-msg', 'Search failed: ' + errText(err));
+      }
+    };
     const cls = el('select');
     cls.append(el('option', b.line.className ? `— "${b.line.className}"? —` : '— class —', { value: '' }),
       ...classList.map(c => el('option', c.ClassName, { value: String(c.ClassId) })));
@@ -992,7 +1009,10 @@ function renderBulk() {
     rm.onclick = () => { bulk.splice(i, 1); renderBulk(); };
     const tr = el('tr');
     tr.append(el('td', bulkDate(b)));
-    for (const c of [who, cls, cr]) tr.append(el('td').appendChild(c).parentNode);
+    const whoCell = el('td');
+    whoCell.append(who, again);
+    tr.append(whoCell);
+    for (const c of [cls, cr]) tr.append(el('td').appendChild(c).parentNode);
     tr.append(el('td', b.status), el('td').appendChild(rm).parentNode);
     return tr;
   }));
