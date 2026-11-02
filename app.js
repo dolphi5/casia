@@ -602,6 +602,9 @@ async function maintAction(label, fn) {
 // The occurrence/date picked above the history table, falling back to the current setup.
 const viewDetail = (s = settings()) => Number($id('m-detail').value) || s.detailId;
 const viewDate = (s = settings()) => $id('m-date').value || s.date;
+// The setup Bulk add credits: the current one, moved to the date/occurrence picked above the history table.
+const viewSetup = (s = settings()) => ({ ...s, detailId: viewDetail(s),
+  date: s.mode === 'event' ? ($id('m-detail').selectedOptions[0]?.textContent.slice(0, 10) || s.date) : viewDate(s) });
 
 async function renderHistory() {
   const s = settings();
@@ -994,7 +997,8 @@ $id('btn-bulk-submit').onclick = async () => {
   const btn = $id('btn-bulk-submit');
   btn.disabled = true;
   try {
-    const already = new Set((await attendanceRows()).map(a => String(a.MundaneId)));
+    const target = viewSetup();
+    const already = new Set((await attendanceRows(target)).map(a => String(a.MundaneId)));
     for (const b of todo) {
       const p = b.results.find(r => String(r.MundaneId) === b.mundaneId);
       const c = classList.find(x => String(x.ClassId) === b.classId);
@@ -1002,15 +1006,15 @@ $id('btn-bulk-submit').onclick = async () => {
       else if (isSuspended(p)) b.status = 'Suspended in the ORK: not added';
       else {
         try {
-          await addAttendance(p, c.ClassId, b.credits);
+          await addAttendance(p, c.ClassId, b.credits, target);
           already.add(b.mundaneId);
-          addLog('bulk-add', p, `${c.ClassName} +${b.credits}`);
+          addLog('bulk-add', p, `${c.ClassName} +${b.credits} ${target.date}`);
           b.status = 'Added';
         } catch (err) { b.status = 'Failed: ' + errText(err); }
       }
       renderBulk();
     }
-    msg('bulk-msg', `${bulk.filter(b => b.status === 'Added').length} of ${bulk.length} added.`);
+    msg('bulk-msg', `${bulk.filter(b => b.status === 'Added').length} of ${bulk.length} added to ${target.date}.`);
     renderLog();
     await renderHistory();
   } catch (err) {
@@ -1185,12 +1189,11 @@ $id('btn-link-new').onclick = async () => {
   } catch (err) { msg('link-msg', 'Could not make a link: ' + errText(err)); }
 };
 
-// Bulk add credits the current setup, so a link's requests load only while Setup matches the link.
+// Bulk add credits the date/occurrence picked in Maintenance, so a link's requests load only while that matches the link.
 const setupKey = s => s.mode === 'event' ? 'event ' + s.detailId : `park ${s.parkId} ${s.date}`;
 
 async function loadRequests(l) {
-  const s = settings();
-  if (setupKey(l.setup) !== setupKey(s)) return msg('link-msg', `That link is for ${l.label}. Change Setup to it first.`);
+  if (setupKey(l.setup) !== setupKey(viewSetup())) return msg('link-msg', `That link is for ${l.label}. Change Setup, or the date or occurrence above, to match it first.`);
   try {
     const { requests } = await signin({ action: 'requests', token: pm().Token, code: l.code });
     if (!requests.length) return msg('link-msg', 'No requests on that link yet.');
