@@ -509,8 +509,10 @@ async function submit(p, c) {
   addLog('sign-in', p, `${c.ClassName} +${s.credits}`);
   const before = jsork._priv.levelForCredits(c.total);
   const after = jsork._priv.levelForCredits(c.total + s.credits);
+  const near = CasiaMatch.nearLevelText(c.total + s.credits);
   done(`Welcome, ${p.Persona}!`,
     (after > before ? `Level up! You're now a level ${after} ${c.ClassName}. ` : `${c.ClassName} · ${c.total + s.credits} credits. `) +
+    (near ? near + ' ' : '') +
     (p.isNew ? `Set your ORK password with "Forgot password" at ork.amtgard.com using ${p.Email || 'your email'}.` : ''),
     p.isNew ? READ_MS : RESET_MS);
 }
@@ -1071,6 +1073,7 @@ $id('btn-s-log-csv').onclick = async () => {
 
 const joinCode = new URLSearchParams(location.search).get('join');
 const joinUrl = code => location.origin + location.pathname + '?join=' + code;
+let joinCredits = 0; // what this link's sign-in is worth
 
 async function signin(body) {
   const r = await fetch('signin.php', { method: 'POST', body: JSON.stringify(body) });
@@ -1089,7 +1092,9 @@ async function startJoin() {
   joinStep('');
   msg('join-msg', 'Loading…');
   try {
-    $id('j-title').textContent = 'Sign in: ' + (await signin({ action: 'info', code: joinCode })).label;
+    const info = await signin({ action: 'info', code: joinCode });
+    $id('j-title').textContent = 'Sign in: ' + info.label;
+    joinCredits = info.credits;
     joinAgain();
   } catch (err) { msg('join-msg', errText(err)); }
 }
@@ -1130,7 +1135,9 @@ async function joinSend(r, c) {
   msg('join-msg', 'Sending…');
   try {
     const d = await signin({ action: 'request', code: joinCode, mundaneId: r.MundaneId, persona: r.Persona, classId: c.ClassId, className: c.ClassName });
-    $id('j-done-text').textContent = d.already ? `${r.Persona}, you've already asked to be signed in.` : `Thanks, ${r.Persona}! An officer will add your ${c.ClassName} credit.`;
+    const near = CasiaMatch.nearLevelText(c.total + joinCredits);
+    $id('j-done-text').textContent = d.already ? `${r.Persona}, you've already asked to be signed in.` :
+      `Thanks, ${r.Persona}! An officer will add your ${c.ClassName} credit.` + (near ? ` After that: ${near}` : '');
     joinStep('j-done');
   } catch (err) {
     msg('join-msg', 'Could not send: ' + errText(err));

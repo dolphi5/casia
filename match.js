@@ -44,6 +44,14 @@
     return Math.min(10, Math.max(0, ...ranks) + 1);
   }
 
+  // "2 credits to go until level 3." when 1 or 2 credits from the next level, otherwise ''. Same thresholds as jsork's levelForCredits.
+  function nearLevelText(credits) {
+    const at = [5, 12, 21, 34, 53];
+    const i = at.findIndex(n => credits < n);
+    const left = at[i] - credits;
+    return i >= 0 && left <= 2 ? `${left} credit${left === 1 ? '' : 's'} to go until level ${i + 2}.` : '';
+  }
+
   // "Chrome on Windows" from a browser's user-agent string; iPhone/iPad come first because they also claim "Mac OS X".
   function deviceLabel(ua) {
     const first = pairs => (pairs.find(([re]) => re.test(ua)) || [null, 'Unknown'])[1];
@@ -63,7 +71,7 @@
   // Does this form-encoded ORK request carry a session token or password? Those must not travel in a URL.
   const carriesSecret = data => /(^|&)(Token|request%5B(Token|Password)%5D)=/.test(String(data ?? ''));
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, deviceLabel, toCsv, carriesSecret };
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, nearLevelText, deviceLabel, toCsv, carriesSecret };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);

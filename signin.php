@@ -28,7 +28,7 @@ function link_is_open($link) { return empty($link['closed']) && time() <= $link[
 if ($action === 'info' || $action === 'request') {
   $link = read_link($in['code'] ?? '');
   if (!link_is_open($link)) reply(410, ['error' => 'This sign-in link is closed. Please see an officer.']);
-  if ($action === 'info') reply(200, ['label' => $link['label']]);
+  if ($action === 'info') reply(200, ['label' => $link['label'], 'credits' => $link['setup']['credits']]);
   $r = casia_signin_request($in, date('c'));
   if (is_string($r)) reply(400, ['error' => $r]);
   // Lock the link's row while checking, so two phones can't both add the same player or push past the cap.

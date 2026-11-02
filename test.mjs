@@ -1,7 +1,14 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, deviceLabel, toCsv, carriesSecret } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, nearLevelText, deviceLabel, toCsv, carriesSecret } = createRequire(import.meta.url)('./match.js');
+
+assert.equal(nearLevelText(2), '', '3 credits away: nothing');
+assert.equal(nearLevelText(3), '2 credits to go until level 2.');
+assert.equal(nearLevelText(4), '1 credit to go until level 2.', 'singular');
+assert.equal(nearLevelText(5), '', 'just reached a level');
+assert.equal(nearLevelText(52), '1 credit to go until level 6.', 'last threshold');
+assert.equal(nearLevelText(53), '', 'level 6 is the top');
 
 assert.deepEqual(parseBulk('Kismit,Healer\r\n\n# note\n  Bayrd , Wizard , 3 \nLonely'), [
   { persona: 'Kismit', className: 'Healer', credits: null },
