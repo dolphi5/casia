@@ -1,7 +1,7 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, nearLevelText, deviceLabel, toCsv, carriesSecret } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, nextRank, nearLevelText, deviceLabel, toCsv, carriesSecret } = createRequire(import.meta.url)('./match.js');
 
 assert.equal(nearLevelText(2), '', '3 credits away: nothing');
 assert.equal(nearLevelText(3), '2 credits to go until level 2.');
@@ -28,6 +28,23 @@ assert.equal(exactPlayer(found, ' kismit ')?.MundaneId, 1, 'exact persona match'
 assert.equal(exactPlayer(found, 'Kis'), null, 'partial is not a match');
 assert.equal(exactPlayer([...found, { MundaneId: 3, Persona: 'KISMIT' }], 'Kismit'), null, 'duplicates need a manual choice');
 assert.equal(findClass([{ ClassId: 7, ClassName: 'Healer' }], 'healer')?.ClassId, 7, 'class by name');
+
+// Bulk lookup for an officer in park 1, kingdom 10. Park 2 is in the same kingdom; park 3 is in another.
+const pl = (MundaneId, Persona, ParkId, KingdomId) => ({ MundaneId, Persona, ParkId, KingdomId });
+const best = (rows, term) => bestPlayer(rows, term, 1, 10)?.MundaneId ?? null;
+assert.equal(best([pl(1, 'Sir Bremen', 1, 10)], 'Bremen'), 1, 'a title is ignored');
+assert.equal(best([pl(1, 'Dame Nyrine', 3, 20)], 'nyrine'), 1, 'a lone fit from elsewhere still counts');
+assert.equal(best([pl(1, 'Voce Satana', 1, 10)], 'Voce'), 1, 'part of a name, on word edges');
+assert.equal(best([pl(1, 'Polar val Nal’ilnsh', 1, 10)], "Polar val Nal'ilnsh"), 1, 'apostrophe style is ignored');
+assert.equal(best([pl(1, 'Bremenson', 1, 10)], 'Bremen'), null, 'part of a word is not a fit');
+assert.equal(best([pl(1, 'Bremen the Bold', 1, 10), pl(2, 'Bremen', 1, 10)], 'Bremen'), 2, 'same park: exact wins');
+assert.equal(best([pl(1, 'Bremen', 3, 20), pl(2, 'Sir Bremen', 1, 10)], 'Bremen'), 2, 'own park beats exact elsewhere');
+assert.equal(best([pl(1, 'Bremen', 3, 20), pl(2, 'Sir Bremen', 2, 10)], 'Bremen'), 2, 'own kingdom beats exact elsewhere');
+assert.equal(best([pl(1, 'Bremen', 2, 10), pl(2, 'Bremen', 1, 10)], 'Bremen'), 2, 'own park beats own kingdom');
+assert.equal(best([pl(1, 'Sir Bremen', 1, 10), pl(2, 'Lord Bremen', 1, 10)], 'Bremen'), null, 'a tie is left to the officer');
+assert.equal(best([pl(1, 'Bremen', 3, 20), pl(2, 'Bremen', 4, 30)], 'Bremen'), null, 'a tie elsewhere too');
+assert.equal(best([], 'Bremen'), null, 'no results');
+assert.deepEqual(rankPlayers([pl(1, 'Zed', 3, 20), pl(2, 'Bremen', 2, 10), pl(3, 'Zed', 1, 10)], 'Bremen', 1, 10).map(r => r.MundaneId), [3, 2, 1], 'dropdown order: park, kingdom, elsewhere');
 
 const park = (Id, Role = 'edit') => ({ Type: 'Park', Id, Role });
 assert.equal(officerPark([park('12')], 12), 12, 'park PM gets their park');

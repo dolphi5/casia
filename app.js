@@ -939,6 +939,20 @@ $id('b-file').onchange = async () => {
   if (file) $id('b-text').value = await file.text();
 };
 
+// Not jsork's search, which stops at 20 alphabetically and could cut off a local player with a common name. 100 is the ORK's maximum.
+function lookupPlayer(term) {
+  return new Promise((resolve, reject) => {
+    $.post(ORK + '?', { call: 'SearchService/Player', type: 'All', search: term, limit: '100', Token: jsork.TOKEN }, null, 'json')
+      .done(d => {
+        if (!ok(d)) return reject(d);
+        const { ParkId, KingdomId } = pm();
+        resolve({ results: CasiaMatch.rankPlayers(d.Result || [], term, ParkId, KingdomId),
+          mundaneId: String((CasiaMatch.bestPlayer(d.Result || [], term, ParkId, KingdomId) || {}).MundaneId || '') });
+      })
+      .fail((x, status) => reject(new Error(`Player search: ${status}`)));
+  });
+}
+
 $id('btn-bulk-check').onclick = async () => {
   const lines = CasiaMatch.parseBulk($id('b-text').value);
   if (!lines.length) return msg('bulk-msg', 'Enter at least one "Persona,Class" line.');
@@ -951,10 +965,9 @@ $id('btn-bulk-check').onclick = async () => {
     bulk = [];
     for (const [i, l] of lines.entries()) {
       msg('bulk-msg', `Looking up ${i + 1} of ${lines.length}…`);
-      const results = l.persona.length >= 2 ? await jsork.searchservice.searchPlayer(l.persona) : [];
+      const found = l.persona.length >= 2 ? await lookupPlayer(l.persona) : { results: [], mundaneId: '' };
       bulk.push({
-        line: l, results,
-        mundaneId: String((CasiaMatch.exactPlayer(results, l.persona) || {}).MundaneId || ''),
+        line: l, ...found,
         classId: String((CasiaMatch.findClass(classList, l.className) || {}).ClassId || ''),
         credits: l.credits || settings().credits,
         status: '',
@@ -988,9 +1001,8 @@ function renderBulk() {
       if (term.length < 2) return msg('bulk-msg', 'Type at least 2 letters to search.');
       again.disabled = true;
       try {
-        const results = await jsork.searchservice.searchPlayer(term);
-        Object.assign(b, { line: { ...b.line, persona: term }, results, status: '',
-          mundaneId: String((CasiaMatch.exactPlayer(results, term) || {}).MundaneId || '') });
+        const { results, mundaneId } = await lookupPlayer(term);
+        Object.assign(b, { line: { ...b.line, persona: term }, results, mundaneId, status: '' });
         msg('bulk-msg', results.length ? `${results.length} found for "${term}". Check that row's Player.` : `No one found for "${term}".`);
         renderBulk();
       } catch (err) {

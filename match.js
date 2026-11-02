@@ -41,6 +41,28 @@
     return hits.length === 1 ? hits[0] : null;
   }
 
+  const words = s => norm(s).replace(/['’`]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
+  // 0: same words as the persona. 1: its words appear in a row, so "Bremen" fits "Sir Bremen" and "Voce" fits "Voce Satana". 2: no fit.
+  function nameFit(persona, term) {
+    const a = words(persona), t = words(term);
+    if (!t.length || !a.some((_, i) => t.every((w, j) => a[i + j] === w))) return 2;
+    return a.length === t.length ? 0 : 1;
+  }
+  // 0: the officer's park. 1: the officer's kingdom. 2: elsewhere.
+  const nearness = (r, parkId, kingdomId) =>
+    Number(r.ParkId) === Number(parkId) ? 0 : Number(r.KingdomId) === Number(kingdomId) ? 1 : 2;
+
+  // Search results for Bulk add: nearest to the officer first, then the best name fit.
+  const rankPlayers = (results, term, parkId, kingdomId) => [...results].sort((x, y) =>
+    nearness(x, parkId, kingdomId) - nearness(y, parkId, kingdomId) || nameFit(x.Persona, term) - nameFit(y.Persona, term));
+
+  // The player to pre-select in Bulk add, else null. A closer player beats a better spelling; a tie is left for the officer to choose.
+  function bestPlayer(results, term, parkId, kingdomId) {
+    const [top, next] = rankPlayers(results, term, parkId, kingdomId).filter(r => nameFit(r.Persona, term) < 2);
+    const tied = next && nearness(next, parkId, kingdomId) === nearness(top, parkId, kingdomId) && nameFit(next.Persona, term) === nameFit(top.Persona, term);
+    return top && !tied ? top : null;
+  }
+
   const findClass = (classes, name) => classes.find(c => norm(c.ClassName) === norm(name)) || null;
 
   // ORK lets an officer enter awards only for players whose home park they hold a grant on; kingdom grants cover the
@@ -85,7 +107,7 @@
   // Does this form-encoded ORK request carry a session token or password? Those must not travel in a URL.
   const carriesSecret = data => /(^|&)(Token|request%5B(Token|Password)%5D)=/.test(String(data ?? ''));
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, findClass, canAward, nextRank, nearLevelText, deviceLabel, toCsv, carriesSecret };
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, nextRank, nearLevelText, deviceLabel, toCsv, carriesSecret };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);
