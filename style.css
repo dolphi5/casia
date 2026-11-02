@@ -50,7 +50,21 @@ th[aria-sort=descending]::after { content: ' ▼'; }
 .blades.flags button { flex: 1; padding: 0 .7rem; font-size: .75rem; line-height: 1; text-align: left; border-radius: 0 5px 5px 0; }
 /* Narrower tabs so the flags still fit on one line on a phone. */
 @media (max-width: 600px) { .screens > button, .with-flags > button { padding-inline: .7rem; } }
-#aw-table input[type=number] { width: 4.5em; }
+#aw-table td { vertical-align: top; }
+#aw-table td[data-label=Level] { min-width: 7em; }
+#aw-table .aw-actions small { display: block; }
+/* Too many columns for a phone: each person becomes a card, with sorting kept. */
+@media (max-width: 600px) {
+  #aw-table thead th:not([data-sort]) { display: none; }
+  #aw-table tr { display: block; padding: .5rem 0; border-bottom: 1px solid #ddd; }
+  #aw-table td { display: block; border: 0; padding: .2rem 0; }
+  #aw-table thead th { display: inline-block; border: 0; }
+  #aw-table tbody td:first-child { font-weight: bold; }
+  #aw-table td[data-label=Level]::before { content: 'Level '; }
+  #aw-table td[data-label=Level] select { width: auto; }
+  #aw-table td select, #aw-table td input { padding: .5rem; font-size: 1rem; }
+  #aw-table .aw-actions button { padding: .5rem 1.2rem; }
+}
 button.small { padding: .2rem .7rem; font-size: .8rem; vertical-align: middle; }
 /* About 20 rows tall, then scrolls under a fixed header. */
 .scroll { max-height: 39rem; overflow-y: auto; margin-bottom: 1.5rem; }
