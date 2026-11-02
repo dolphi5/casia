@@ -611,6 +611,7 @@ async function renderHistory() {
   historyRows = [];
   picked.clear();
   drawHistory();
+  renderBulk(); // its Date column follows the picked date
   try {
     historyRows = await attendanceRows(s, viewDetail(s), viewDate(s));
     drawHistory();
@@ -941,6 +942,8 @@ $id('b-file').onchange = async () => {
 $id('btn-bulk-check').onclick = async () => {
   const lines = CasiaMatch.parseBulk($id('b-text').value);
   if (!lines.length) return msg('bulk-msg', 'Enter at least one "Persona,Class" line.');
+  // Dated rows are for park days; in an event they would all pile onto one occurrence.
+  if (settings().mode === 'event' && lines.some(l => l.date)) return msg('bulk-msg', 'Rows with their own dates only work for a park day. Change Setup to the park first.');
   const btn = $id('btn-bulk-check');
   btn.disabled = true;
   try {
@@ -966,6 +969,9 @@ $id('btn-bulk-check').onclick = async () => {
   }
 };
 
+// A sheet row's own date, otherwise the date picked in Maintenance.
+const bulkDate = (b, target = viewSetup()) => b.line.date || target.date;
+
 function renderBulk() {
   $id('b-table').hidden = $id('btn-bulk-submit').hidden = !bulk.length;
   $id('b-rows').replaceChildren(...bulk.map((b, i) => {
@@ -985,6 +991,7 @@ function renderBulk() {
     const rm = el('button', '✕', { className: 'secondary', title: 'Drop this row' });
     rm.onclick = () => { bulk.splice(i, 1); renderBulk(); };
     const tr = el('tr');
+    tr.append(el('td', bulkDate(b)));
     for (const c of [who, cls, cr]) tr.append(el('td').appendChild(c).parentNode);
     tr.append(el('td', b.status), el('td').appendChild(rm).parentNode);
     return tr;
@@ -998,23 +1005,27 @@ $id('btn-bulk-submit').onclick = async () => {
   btn.disabled = true;
   try {
     const target = viewSetup();
-    const already = new Set((await attendanceRows(target)).map(a => String(a.MundaneId)));
+    const signedIn = {}; // date: Set of MundaneIds, loaded once per date
     for (const b of todo) {
       const p = b.results.find(r => String(r.MundaneId) === b.mundaneId);
       const c = classList.find(x => String(x.ClassId) === b.classId);
+      const setup = { ...target, date: bulkDate(b, target) };
+      const already = signedIn[setup.date] ||= new Set((await attendanceRows(setup)).map(a => String(a.MundaneId)));
       if (already.has(b.mundaneId)) b.status = 'Already signed in';
       else if (isSuspended(p)) b.status = 'Suspended in the ORK: not added';
       else {
         try {
-          await addAttendance(p, c.ClassId, b.credits, target);
+          await addAttendance(p, c.ClassId, b.credits, setup);
           already.add(b.mundaneId);
-          addLog('bulk-add', p, `${c.ClassName} +${b.credits} ${target.date}`);
+          addLog('bulk-add', p, `${c.ClassName} +${b.credits} ${setup.date}`);
           b.status = 'Added';
         } catch (err) { b.status = 'Failed: ' + errText(err); }
       }
       renderBulk();
     }
-    msg('bulk-msg', `${bulk.filter(b => b.status === 'Added').length} of ${bulk.length} added to ${target.date}.`);
+    const added = bulk.filter(b => b.status === 'Added');
+    const dates = new Set(added.map(b => bulkDate(b, target)));
+    msg('bulk-msg', `${added.length} of ${bulk.length} added${dates.size === 1 ? ' to ' + [...dates][0] : dates.size ? ` across ${dates.size} dates` : ''}.`);
     renderLog();
     await renderHistory();
   } catch (err) {

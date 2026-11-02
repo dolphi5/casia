@@ -16,6 +16,13 @@ assert.deepEqual(parseBulk('Kismit,Healer\r\n\n# note\n  Bayrd , Wizard , 3 \nLo
   { persona: 'Lonely', className: '', credits: null },
 ], 'bulk lines: trims, skips blanks/comments, optional credits');
 assert.equal(parseBulk('A,B,0')[0].credits, null, 'zero credits falls back to the default');
+const sheetRow = { persona: 'Voce Satana', className: 'Bard', credits: null, date: '2026-10-04' };
+assert.deepEqual(parseBulk('Timestamp\tName\tPersona\tClass\tPark\n10/4/2026 14:54:15\tKyle Stauffacher \tVoce Satana \tBard\tEthereal Tides'), [sheetRow], 'sheet row, tabs, header skipped');
+assert.deepEqual(parseBulk('10/4/2026 14:54:15    Kyle Stauffacher     Voce Satana     Bard    Ethereal Tides'), [sheetRow], 'sheet row, spaces');
+assert.deepEqual(parseBulk('10/4/2026 14:54:15,Kyle Stauffacher,Voce Satana,Bard,Ethereal Tides'), [sheetRow], 'sheet row, commas');
+assert.equal(parseBulk('10/4/2026 1:00:00\t\tHaj\tHealer\tX')[0].persona, 'Haj', 'blank name keeps the columns aligned');
+assert.equal(parseBulk('13/45/2026 1:00:00\tA\tHaj\tHealer')[0].date, undefined, 'impossible date is not trusted');
+assert.equal(parseBulk('2/30/2026 1:00:00\tA\tHaj\tHealer')[0].date, undefined, 'date that does not exist is not trusted');
 const found = [{ MundaneId: 1, Persona: 'Kismit' }, { MundaneId: 2, Persona: 'Kismet' }];
 assert.equal(exactPlayer(found, ' kismit ')?.MundaneId, 1, 'exact persona match');
 assert.equal(exactPlayer(found, 'Kis'), null, 'partial is not a match');

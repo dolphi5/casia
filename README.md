@@ -45,7 +45,7 @@ Test: `node test.mjs` and `php test-waiver.php`
    - Then pick a class → attendance added → reset after 5 s.
    - "I'm new" creates the ORK player in the PM's park. They set a password with ORK's "Forgot password".
 4. Maintenance (re-enter the PM password): attendance history with Remove, this device's log, Setup, Log out.
-5. Self sign-in (replaces the Google Form): Maintenance → "Make a link for the current setup" gives a `?join=` link, open until the end of the next day (park day) or three days past the start (event). Players search their name and pick a class on their own phone; nothing reaches the ORK. With Maintenance on the same park day or occurrence, the officer taps "Load requests" (fills Bulk add with the ORK name and waiver flag), then "Add all to ORK".
+5. Self sign-in (replaces the Google Form): Maintenance → "Make a link for the current setup" gives a `?join=` link, open until the end of the next day (park day) or three days past the start (event). Players search their name and pick a class on their own phone; nothing reaches the ORK. With Maintenance on the same park day or occurrence, the officer taps "Load requests" (fills Bulk add with the ORK name and waiver flag), then "Add all to ORK". Bulk add also takes rows pasted from the old Google Sheet (Timestamp, Name, Persona, Class, Park), park days only; each goes to the date on its row.
 
 ## First-run checklist (not verifiable without a PM login)
 

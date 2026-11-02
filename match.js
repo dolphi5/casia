@@ -12,10 +12,24 @@
 
   const norm = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 
+  // "10/4/2026 14:13:59" to "2026-10-04"; null if it isn't a real date, so a bad row stays an unmatched persona rather than a wrong credit.
+  function sheetDate(cell) {
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(\s|$)/.exec(cell);
+    if (!m) return null;
+    const d = new Date(Date.UTC(m[3], m[1] - 1, m[2]));
+    return d.getUTCMonth() === m[1] - 1 && d.getUTCDate() === Number(m[2]) ? d.toISOString().slice(0, 10) : null;
+  }
+
   // Bulk-add text: one "Persona,Class[,Credits]" per line; blank lines and # comments skipped.
+  // Google Sheet rows also work: Timestamp, Name, Persona, Class, Park, split by tabs, commas or 2+ spaces. They carry their own date.
   // shortcut: a persona containing a comma can't be entered; add quoting if one turns up.
   function parseBulk(text) {
-    return String(text).split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => {
+    return String(text).split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !/^timestamp\b/i.test(l)).map(l => {
+      const date = sheetDate(l);
+      if (date) {
+        const cells = l.split(/\t|,| {2,}/).map(x => x.trim());
+        return { persona: cells[2] || '', className: cells[3] || '', credits: null, date };
+      }
       const [persona = '', className = '', credits = ''] = l.split(',').map(x => x.trim());
       return { persona, className, credits: Number(credits) > 0 ? Number(credits) : null };
     });
