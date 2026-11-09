@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <header>
@@ -58,6 +58,8 @@
       <label>Date <input name="date" type="date" required></label>
       <label>Credits per sign-in <input name="credits" type="number" min="1" max="10" step="1" value="1" required></label>
       <label>Device name <input name="deviceName" maxlength="100" placeholder="Optional, e.g. Front table tablet"></label>
+      <label class="inline"><input type="checkbox" name="waiverBypass"> Bypass the Jotform waiver check
+        <small class="hint">For when Jotform is down. Sign-in still checks the ORK waiver flag and logs anyone without it.</small></label>
       <button>Save</button>
     </form>
     <p class="msg" id="setup-msg"></p>
@@ -82,6 +84,13 @@
         <label>Last name <input name="surname" required></label>
         <label>Email <input name="email" type="email" required></label>
         <label>ORK username <input name="userName" required></label>
+        <!-- Shown only while Setup bypasses Jotform; disabled when hidden so its required radios don't block the form. -->
+        <fieldset id="new-waivered" hidden disabled>
+          <legend>Waivered</legend>
+          <label><input type="radio" name="waivered" value="1" required> Yes</label>
+          <label><input type="radio" name="waivered" value="0" required> No</label>
+          <small class="hint">Choose Yes only if a waiver is already signed somewhere else.</small>
+        </fieldset>
         <button>Create my ORK account</button>
         <button type="button" class="secondary cancel">Cancel</button>
       </form>
@@ -227,6 +236,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
 <script src="match.js?v=9"></script>
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

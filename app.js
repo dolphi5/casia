@@ -174,6 +174,7 @@ async function openSetup() {
   setupForm.date.value = s.date || today();
   setupForm.credits.value = s.credits || 1;
   setupForm.deviceName.value = localStorage.getItem('casia.deviceName') || '';
+  setupForm.waiverBypass.checked = !!s.waiverBypass;
   document.body.className = 'mode-' + s.mode;
   msg('setup-msg', 'Loading kingdom parks and events…');
   try {
@@ -325,6 +326,10 @@ setupForm.detailId.onchange = () => {
   setupForm.date.value = setupForm.detailId.selectedOptions[0].textContent.slice(0, 10);
 };
 
+setupForm.waiverBypass.onchange = e => {
+  if (e.target.checked && !confirm('Are you sure? The kiosk will stop looking up Jotform waivers and will sign in players who have no ORK waiver flag (each one is noted in the log).')) e.target.checked = false;
+};
+
 setupForm.onsubmit = async e => {
   e.preventDefault();
   const f = setupForm;
@@ -341,9 +346,11 @@ setupForm.onsubmit = async e => {
     detailId: Number(f.detailId.value) || null,
     date: f.date.value,
     credits: Number(f.credits.value),
+    waiverBypass: f.waiverBypass.checked,
   });
   setupDirty = false;
-  addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}`);
+  addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}` +
+    (f.waiverBypass.checked ? '; Jotform waiver check bypassed' : ''));
   renderConfigLabel();
   msg('setup-msg', 'Saved.');
 };
@@ -432,7 +439,8 @@ async function pick(mundaneId, isNew = false) {
   const p = current = { ...(await jsork.player.getInfo(mundaneId)), isNew };
   if (isSuspended(p)) return done(`${p.Persona} is marked as suspended in the ORK.`, 'Please contact an officer.', READ_MS);
   if (await alreadySignedIn(p)) return done(`${p.Persona}, you're already signed in.`);
-  if (Number(p.Waivered) === 1) return showClasses(p);
+  // With the Jotform bypass on, unwaivered players sign in anyway; submit() notes it in the log.
+  if (Number(p.Waivered) === 1 || settings().waiverBypass) return showClasses(p);
   return checkWaiver(p, false);
 }
 
@@ -506,7 +514,8 @@ async function submit(p, c) {
   for (const b of $id('classes').querySelectorAll('button')) b.disabled = true;
   msg('kiosk-msg', 'Signing you in…');
   await addAttendance(p, c.ClassId, s.credits, s);
-  addLog('sign-in', p, `${c.ClassName} +${s.credits}`);
+  addLog('sign-in', p, `${c.ClassName} +${s.credits}` +
+    (s.waiverBypass && Number(p.Waivered) !== 1 ? '; Needs waiver flag in the ORK or a Waiver signed' : ''));
   const before = jsork._priv.levelForCredits(c.total);
   const after = jsork._priv.levelForCredits(c.total + s.credits);
   const near = CasiaMatch.nearLevelText(c.total + s.credits);
@@ -519,7 +528,11 @@ async function submit(p, c) {
 
 // ---------- new player ----------
 
-$id('btn-new').onclick = () => kioskStep('k-new');
+$id('btn-new').onclick = () => {
+  const w = $id('new-waivered');
+  w.hidden = w.disabled = !settings().waiverBypass;
+  kioskStep('k-new');
+};
 
 $id('new-form').onsubmit = guard(async e => {
   e.preventDefault();
@@ -528,8 +541,10 @@ $id('new-form').onsubmit = guard(async e => {
   try {
     msg('kiosk-msg', 'Creating your ORK account…');
     // Always created in the PM's own park, so the new player is in the PM's kingdom.
+    // Waivered only from the bypass's Yes (signed outside Jotform); otherwise the Jotform check sets it.
+    const waivered = settings().waiverBypass && f.waivered.value === '1';
     const res = await jsork.park.createPlayer(pm().ParkId, f.userName.value.trim(), f.given.value.trim(), f.surname.value.trim(),
-      f.persona.value.trim(), f.email.value.trim(), false);
+      f.persona.value.trim(), f.email.value.trim(), waivered);
     if (!ok(res)) throw res;
     let id = Number(res.Detail);
     if (!id) {
@@ -537,7 +552,7 @@ $id('new-form').onsubmit = guard(async e => {
       id = (found.find(x => x.UserName === f.userName.value.trim()) || {}).MundaneId;
     }
     if (!id) throw new Error('account created but not found yet — search for your name');
-    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, f.email.value.trim());
+    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, f.email.value.trim() + (waivered ? '; Waivered (signed externally)' : ''));
     await pick(id, true);
   } finally {
     f.querySelector('button').disabled = false;

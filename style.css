@@ -27,6 +27,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .choices { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .5rem; }
 .choices button { width: 100%; height: 100%; margin: 0; text-align: left; }
 .choices small { display: block; opacity: .8; }
+.hint { display: block; font-size: .85rem; opacity: .8; }
 #waiver-frame { width: 100%; height: 65vh; border: 1px solid #ccc; background: #fff; }
 #k-done { text-align: center; padding: 3rem 0; }
 .msg { color: #a00; min-height: 1.4em; }
