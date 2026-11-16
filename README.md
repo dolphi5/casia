@@ -43,7 +43,7 @@ Test: `node test.mjs` and `php test-waiver.php`
 3. Kiosk loop: search name → already signed in? → waivered in ORK?
    - If not waivered, look up the Jotform waiver. If found, set the ORK flag (PM's kingdom only). If not found, show the waiver form and look again after submit.
    - Then pick a class → attendance added → reset after 5 s.
-   - "I'm new" creates the ORK player in the PM's park. They set a password with ORK's "Forgot password".
+   - "I'm new" creates the ORK player in the PM's park, after checking the username isn't taken (the ORK would quietly add a suffix). With an email, CASIA calls `Authorization/ResetPassword`, which emails a 24-hour temporary password. Without one, the password is `p0lar1s`. The ORK has no "change on next login" flag, so the player is only asked to change it.
 4. Maintenance (re-enter the PM password): attendance history with Remove, this device's log, Setup, Log out.
 5. Self sign-in (replaces the Google Form): Maintenance → "Make a link for the current setup" gives a `?join=` link, open until the end of the next day (park day) or three days past the start (event). Players search their name and pick a class on their own phone; nothing reaches the ORK. With Maintenance on the same park day or occurrence, the officer taps "Load requests" (fills Bulk add with the ORK name and waiver flag), then "Add all to ORK". Bulk add also takes rows pasted from the old Google Sheet (Timestamp, Name, Persona, Class, Park), park days only; each goes to the date on its row.
 
@@ -53,7 +53,8 @@ Test: `node test.mjs` and `php test-waiver.php`
 - [x] Park attendance with `EventCalendarDetailId: 0` shows as a normal park day in the ORK UI. (Confirmed 2026-10-28, Ethereal Tides.)
 - [ ] `Attendance/RemoveAttendance` removes an event attendance row, not just park rows.
 - [ ] `Player/CreatePlayer` returns the new MundaneId in `Detail` (if not, the app falls back to a search).
-- [ ] ORK "Forgot password" emails the new player.
+- [ ] `Authorization/ResetPassword` emails the new player (fails if the ORK's outbound mail is off).
+- [ ] A new player with no email can log in with `p0lar1s`.
 
 ## Future
 

@@ -2,6 +2,7 @@
 'use strict';
 
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
+const DEFAULT_PASSWORD = 'p0lar1s';  // Mark's choice for new players with no email
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
 const RESET_MS = 3000;
 const READ_MS = 5000; // for messages with instructions to read
@@ -434,9 +435,9 @@ $id('search-form').term.oninput = () => {
 
 const isSuspended = p => Number(p.Suspended) === 1;
 
-async function pick(mundaneId, isNew = false) {
+async function pick(mundaneId, newNote = '') {
   msg('kiosk-msg', 'Checking…');
-  const p = current = { ...(await jsork.player.getInfo(mundaneId)), isNew };
+  const p = current = { ...(await jsork.player.getInfo(mundaneId)), newNote };
   if (isSuspended(p)) return done(`${p.Persona} is marked as suspended in the ORK.`, 'Please contact an officer.', READ_MS);
   if (await alreadySignedIn(p)) return done(`${p.Persona}, you're already signed in.`);
   // With the Jotform bypass on, unwaivered players sign in anyway; submit() notes it in the log.
@@ -522,8 +523,8 @@ async function submit(p, c) {
   done(`Welcome, ${p.Persona}!`,
     (after > before ? `Level up! You're now a level ${after} ${c.ClassName}. ` : `${c.ClassName} · ${c.total + s.credits} credits. `) +
     (near ? near + ' ' : '') +
-    (p.isNew ? `Set your ORK password with "Forgot password" at ork.amtgard.com using ${p.Email || 'your email'}.` : ''),
-    p.isNew ? READ_MS : RESET_MS);
+    (p.newNote || ''),
+    p.newNote ? READ_MS : RESET_MS);
 }
 
 // ---------- new player ----------
@@ -539,21 +540,39 @@ $id('new-form').onsubmit = guard(async e => {
   const f = e.target;
   f.querySelector('button').disabled = true;
   try {
-    msg('kiosk-msg', 'Creating your ORK account…');
     // Always created in the PM's own park, so the new player is in the PM's kingdom.
     // Waivered only from the bypass's Yes (signed outside Jotform); otherwise the Jotform check sets it.
     const waivered = settings().waiverBypass && f.waivered.value === '1';
-    const res = await jsork.park.createPlayer(pm().ParkId, f.userName.value.trim(), f.given.value.trim(), f.surname.value.trim(),
-      f.persona.value.trim(), f.email.value.trim(), waivered);
+    const userName = f.userName.value.trim(), email = f.email.value.trim();
+    // The ORK doesn't reject a taken username; it quietly adds a random suffix. Search misses personaless accounts.
+    const taken = await new Promise((resolve, reject) => {
+      $.post(ORK + '?', { call: 'SearchService/Player', type: 'USER', search: userName, limit: '2000', Token: jsork.TOKEN }, null, 'json')
+        .done(d => ok(d) ? resolve((d.Result || []).some(x => String(x.UserName).toLowerCase() === userName.toLowerCase())) : reject(d))
+        .fail((x, status) => reject(new Error(`Username check: ${status}`)));
+    });
+    if (taken) { f.userName.focus(); return msg('kiosk-msg', `The ORK username "${userName}" is already taken. Please choose another.`); }
+    msg('kiosk-msg', 'Creating your ORK account…');
+    // No email means no reset email, so the player starts on the shared default password.
+    const res = await ork('Player/CreatePlayer', { Token: jsork.TOKEN, ParkId: pm().ParkId, UserName: userName,
+      GivenName: f.given.value.trim(), Surname: f.surname.value.trim(), Persona: f.persona.value.trim(), Email: email,
+      Waivered: waivered ? 1 : 0, IsActive: 1, ...(email ? {} : { Password: DEFAULT_PASSWORD }) }, 'POST');
     if (!ok(res)) throw res;
     let id = Number(res.Detail);
     if (!id) {
       const found = await jsork.searchservice.searchPlayer(f.persona.value.trim());
-      id = (found.find(x => x.UserName === f.userName.value.trim()) || {}).MundaneId;
+      id = (found.find(x => x.UserName === userName) || {}).MundaneId;
     }
     if (!id) throw new Error('account created but not found yet — search for your name');
-    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, f.email.value.trim() + (waivered ? '; Waivered (signed externally)' : ''));
-    await pick(id, true);
+    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, email + (waivered ? '; Waivered (signed externally)' : ''));
+    let note = `Your ORK username is ${userName} and your password is ${DEFAULT_PASSWORD}. Please change it at ork.amtgard.com.`;
+    if (email) {
+      // ORK emails a 24-hour temporary password and a login link. It fails if the ORK's outbound mail is off.
+      const reset = await ork('Authorization/ResetPassword', { UserName: userName, Email: email }, 'POST').catch(e => e);
+      addLog('password-email', { MundaneId: id, Persona: f.persona.value.trim() }, ok(reset) ? email : 'Failed: ' + errText(reset));
+      note = ok(reset) ? `Check ${email} for your ORK login (username ${userName}). It expires in 24 hours.`
+        : `We couldn't email your ORK login. Use "Forgot password" at ork.amtgard.com with username ${userName} and ${email}.`;
+    }
+    await pick(id, note);
   } finally {
     f.querySelector('button').disabled = false;
   }
