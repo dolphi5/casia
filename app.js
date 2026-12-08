@@ -2,10 +2,15 @@
 'use strict';
 
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
-const DEFAULT_PASSWORD = 'p0lar1s';  // Mark's choice for new players with no email
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
 const RESET_MS = 3000;
 const READ_MS = 5000; // for messages with instructions to read
+const NOTE_MS = 60000; // a new player's login details: shown with a Done button, long enough to write down
+
+// For new players with no email. Random per player, since a shared default would be public in this repo.
+// 4 letters + 4 digits, without look-alikes (0/O, 1/l/i), so it reads off the screen.
+const pick4 = set => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => set[n % set.length]).join('');
+const newPassword = () => pick4('abcdefghjkmnpqrstuvwxyz') + pick4('23456789');
 
 // jsork sets this only on login; a reopened tab skips login, and without it a stalled request never fails.
 $.ajaxSetup({ timeout: 20000 });
@@ -391,6 +396,7 @@ function resetKiosk() {
 function done(text, sub = '', ms = RESET_MS) {
   $id('done-text').textContent = text;
   $id('done-sub').textContent = sub;
+  $id('done-ok').hidden = ms < NOTE_MS;
   kioskStep('k-done');
   resetTimer = setTimeout(resetKiosk, ms);
 }
@@ -524,7 +530,7 @@ async function submit(p, c) {
     (after > before ? `Level up! You're now a level ${after} ${c.ClassName}. ` : `${c.ClassName} · ${c.total + s.credits} credits. `) +
     (near ? near + ' ' : '') +
     (p.newNote || ''),
-    p.newNote ? READ_MS : RESET_MS);
+    p.newNote ? NOTE_MS : RESET_MS);
 }
 
 // ---------- new player ----------
@@ -552,10 +558,11 @@ $id('new-form').onsubmit = guard(async e => {
     });
     if (taken) { f.userName.focus(); return msg('kiosk-msg', `The ORK username "${userName}" is already taken. Please choose another.`); }
     msg('kiosk-msg', 'Creating your ORK account…');
-    // No email means no reset email, so the player starts on the shared default password.
+    // No email means no reset email, so the player gets a random password shown on screen.
+    const password = email ? '' : newPassword();
     const res = await ork('Player/CreatePlayer', { Token: jsork.TOKEN, ParkId: pm().ParkId, UserName: userName,
       GivenName: f.given.value.trim(), Surname: f.surname.value.trim(), Persona: f.persona.value.trim(), Email: email,
-      Waivered: waivered ? 1 : 0, IsActive: 1, ...(email ? {} : { Password: DEFAULT_PASSWORD }) }, 'POST');
+      Waivered: waivered ? 1 : 0, IsActive: 1, ...(email ? {} : { Password: password }) }, 'POST');
     if (!ok(res)) throw res;
     let id = Number(res.Detail);
     if (!id) {
@@ -564,7 +571,7 @@ $id('new-form').onsubmit = guard(async e => {
     }
     if (!id) throw new Error('account created but not found yet — search for your name');
     addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, email + (waivered ? '; Waivered (signed externally)' : ''));
-    let note = `Your ORK username is ${userName} and your password is ${DEFAULT_PASSWORD}. Please change it at ork.amtgard.com.`;
+    let note = `Your ORK username is ${userName} and your password is ${password}. Write it down, then change it at ork.amtgard.com.`;
     if (email) {
       // ORK emails a 24-hour temporary password and a login link. It fails if the ORK's outbound mail is off.
       const reset = await ork('Authorization/ResetPassword', { UserName: userName, Email: email }, 'POST').catch(e => e);

@@ -22,6 +22,16 @@ check(casia_find_waiver($subs, ['persona' => 'Ghost']) === null, 'deleted submis
 check(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'Pat', 'surname' => 'Parent']) === null, 'guardian name is not the participant');
 check(casia_find_waiver($subs, ['persona' => '', 'given' => '', 'surname' => '']) === null, 'blank player never matches');
 check((casia_find_waiver($subs, ['persona' => 'élan'])['id'] ?? null) === 'e', 'non-ASCII lowercase');
+check((casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Samuel', 'surname' => 'SMITH'])['id'] ?? null) === 'b', 'persona match with the same surname');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Kim', 'surname' => 'Jones']) === null, 'same persona, other surname: not their waiver');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Mith']) === null, 'surname must be a whole word');
+
+$auths = [['Type' => 'Park', 'Id' => '12'], ['Type' => 'Event', 'Id' => '5']];
+check(casia_kingdom_officer($auths, 27, [11, 12]), 'officer: own kingdom park');
+check(!casia_kingdom_officer($auths, 27, [11]), 'officer: park in another kingdom refused');
+check(casia_kingdom_officer([['Type' => 'Kingdom', 'Id' => '27']], 27, []) && !casia_kingdom_officer([['Type' => 'Kingdom', 'Id' => '10']], 27, []), 'officer: own kingdom only');
+check(casia_kingdom_officer([['Type' => 'admin', 'Id' => '0']], 27, []), 'officer: ORK admin');
+check(!casia_kingdom_officer([['Type' => 'Event', 'Id' => '27']], 27, [27]) && !casia_kingdom_officer([], 27, []), 'officer: event grant or none refused');
 
 $e = casia_log_entry(['type' => ' sign-in ', 'persona' => ['x'], 'mundaneId' => '42', 'detail' => str_repeat('d', 600), 'officerId' => 999], 7, 'Yngvarr', 'T');
 check($e['type'] === 'sign-in' && $e['persona'] === '' && $e['mundaneId'] === 42, 'log entry: trimmed, non-text dropped');

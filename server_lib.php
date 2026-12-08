@@ -1,6 +1,8 @@
 <?php
 // Shared by waiver.php and log.php: ORK calls and the officer check. Defines functions only.
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
+// Polaris time, so a link "open until the end of the next day" ends at local midnight, not 6 pm (UTC midnight).
+date_default_timezone_set('America/Chicago');
 
 function reply($code, $body) {
   http_response_code($code);
@@ -12,7 +14,7 @@ function reply($code, $body) {
 $GLOBALS['casia_last_fail'] = '';
 
 // casia-config.php sits one folder ABOVE the web root and holds only keys, never data (that folder isn't backed up):
-// <?php return ['ork_key' => '...', 'jotform_key' => '...', 'db_name' => '...', 'db_user' => '...', 'db_pass' => '...'];
+// <?php return ['ork_key' => '...', 'jotform_key' => '...', 'kingdom_id' => 0, 'db_name' => '...', 'db_user' => '...', 'db_pass' => '...'];
 function casia_config() {
   $config = @include dirname(__DIR__) . '/casia-config.php';
   return is_array($config) ? $config : [];
@@ -100,16 +102,37 @@ function ork($call, $request) {
   ]);
 }
 
-// Reads the JSON POST body and stops with 401/403 unless its token is a live ORK session of an officer
-// (any authorization grant). Returns [body, ORK user id].
+// Does one of these ORK grants (Authorization/GetAuthorizations: Type, Id) cover this site's kingdom?
+// ORK admins count; event and unit grants don't.
+function casia_kingdom_officer($auths, $kingdomId, $parkIds) {
+  foreach ($auths as $a) {
+    $type = $a['Type'] ?? '';
+    $id = (int)($a['Id'] ?? 0);
+    if ($type === 'admin' || ($type === 'Kingdom' && $id === $kingdomId) || ($type === 'Park' && in_array($id, $parkIds, true))) return true;
+  }
+  return false;
+}
+
+// Reads the JSON POST body and stops with 401/403 unless its token is a live ORK session of an officer of
+// this site's kingdom (kingdom_id in casia-config.php) or one of its parks. Returns [body, ORK user id].
 function casia_require_officer() {
+  $kingdomId = (int)(casia_config()['kingdom_id'] ?? 0);
+  if ($kingdomId <= 0) reply(500, ['error' => 'Server not set up: kingdom_id is missing from casia-config.php.']);
   $in = json_decode(file_get_contents('php://input'), true);
   if (!is_array($in) || empty($in['token'])) reply(401, ['error' => 'Not signed in to the ORK.']);
   $me = ork('Authorization/WhoAmI', ['Token' => (string)$in['token']]);
   $userId = (int)($me['UserId'] ?? 0);
   if ($userId <= 0) reply(401, ['error' => 'ORK session not accepted: ' . ($me['Status']['Error'] ?? $me['Status']['Detail'] ?? 'no reply from the ORK (' . $GLOBALS['casia_last_fail'] . ')')]);
   $auth = ork('Authorization/GetAuthorizations', ['MundaneId' => $userId]);
-  if (empty($auth['Authorizations'])) reply(403, ['error' => 'This ORK account has no officer authorization.']);
+  $auths = array_values((array)($auth['Authorizations'] ?? []));
+  $parkIds = [];
+  // The park list costs one more ORK call, so only park officers pay it.
+  if (array_filter($auths, fn($a) => ($a['Type'] ?? '') === 'Park')) {
+    $parks = ork('Kingdom/GetParks', ['KingdomId' => $kingdomId]);
+    if (!is_array($parks)) reply(502, ['error' => 'No reply from the ORK (' . $GLOBALS['casia_last_fail'] . ').']);
+    $parkIds = array_map(fn($p) => (int)($p['ParkId'] ?? 0), array_values((array)($parks['Parks'] ?? [])));
+  }
+  if (!casia_kingdom_officer($auths, $kingdomId, $parkIds)) reply(403, ['error' => 'This ORK account has no officer authorization for this kingdom.']);
   return [$in, $userId];
 }
 
@@ -144,7 +167,7 @@ function casia_link_from_setup($s, $userId, $now) {
   return [
     'officerId' => $userId,
     'created' => $now,
-    'expires' => strtotime($date . ' 23:59:59') + ($event ? 3 : 1) * 86400,
+    'expires' => strtotime($date . ' 23:59:59 +' . ($event ? 3 : 1) . ' days'), // calendar days, so DST changes don't shift it
     'label' => mb_substr(trim(is_scalar($s['label'] ?? null) ? (string)$s['label'] : ''), 0, 200),
     'setup' => $setup,
     'closed' => false,

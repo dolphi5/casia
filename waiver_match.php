@@ -13,21 +13,22 @@ function casia_answer_text($a) {
 }
 
 // Returns the first active submission matching the player (keys persona, given, surname), or null.
+// Personas aren't unique, so a persona match also needs the printed name to end in the player's surname,
+// unless the ORK gave no surname.
 function casia_find_waiver(array $submissions, array $player) {
   $persona = casia_norm($player['persona'] ?? '');
+  $surname = casia_norm($player['surname'] ?? '');
   $mundane = casia_norm(($player['given'] ?? '') . ' ' . ($player['surname'] ?? ''));
   foreach ($submissions as $sub) {
     if (($sub['status'] ?? '') === 'DELETED') continue;
+    $amtgard = $printed = '';
     foreach ($sub['answers'] ?? [] as $a) {
       $label = casia_norm($a['text'] ?? '');
-      $value = casia_answer_text($a);
-      if ($value === '') continue;
-      if (str_contains($label, 'amtgard name')) {
-        if ($persona !== '' && $value === $persona) return $sub;
-      } elseif (str_contains($label, 'participant') && str_contains($label, 'printed name')) {
-        if ($mundane !== '' && $value === $mundane) return $sub;
-      }
+      if (str_contains($label, 'amtgard name')) $amtgard = casia_answer_text($a);
+      elseif (str_contains($label, 'participant') && str_contains($label, 'printed name')) $printed = casia_answer_text($a);
     }
+    if ($mundane !== '' && $printed === $mundane) return $sub;
+    if ($persona !== '' && $amtgard === $persona && ($surname === '' || str_ends_with(' ' . $printed, ' ' . $surname))) return $sub;
   }
   return null;
 }
