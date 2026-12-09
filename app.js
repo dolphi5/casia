@@ -509,6 +509,9 @@ async function checkWaiver(p, afterForm) {
   const found = await findWaiver(p);
   if (!found) {
     for (const w of document.querySelectorAll('#k-waiver .who')) w.textContent = p.Persona;
+    // The names waiver.php matches on (waiver_match.php), so the player types what will be found.
+    $id('w-printed').textContent = [p.GivenName, p.Surname].map(s => (s || '').trim()).filter(Boolean).join(' ') || 'your first and last name';
+    $id('w-persona').textContent = (p.Persona || '').trim() || 'NONE';
     if (!$id('waiver-frame').getAttribute('src')) $id('waiver-frame').src = WAIVER_URL;
     kioskStep('k-waiver');
     if (afterForm) msg('kiosk-msg', 'We can\'t see your waiver yet. Make sure you pressed Submit on the form, wait a few seconds, and try again.');
