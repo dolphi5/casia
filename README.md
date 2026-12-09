@@ -40,7 +40,7 @@ Test: `node test.mjs` and `php test-waiver.php`
 ## Flow
 
 1. The PM logs in with their ORK account.
-2. A park-only officer (ORK Park grant, no Kingdom/admin grant) goes straight to a park day at their park, dated today, 1 credit; Maintenance → Setup changes it. Everyone else gets Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in. Setup → "Create a new event" makes the event (run by the kingdom or a park) and its one occurrence in the ORK, using the officer's create grant.
+2. A park-only officer (ORK Park grant, no Kingdom/admin grant) goes straight to a park day at their park, dated today, 1 credit; Maintenance → Setup changes it. Everyone else gets Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in. Setup → "Create a new event" makes the event (run by the kingdom or a park) and its one occurrence in the ORK, using the officer's create grant. "Add a date to this event" adds an occurrence to an existing event (a weekly event's next night), copying the latest occurrence's times, place, price and links; the ORK needs a create grant on that event.
 3. Kiosk loop: search name → already signed in? → waivered in ORK?
    - If not waivered, look up the Jotform waiver. If found, set the ORK flag (PM's kingdom only). If not found, show the waiver form and look again after submit.
    - Then pick a class → attendance added → reset after 5 s.

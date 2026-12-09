@@ -178,6 +178,7 @@ async function openSetup() {
   const s = settings() || { mode: 'park', parkId: pm().ParkId, date: today(), credits: 1 };
   setupForm.mode.value = s.mode;
   setupForm.date.value = s.date || today();
+  setupForm.addDate.value = today();
   setupForm.credits.value = s.credits || 1;
   setupForm.deviceName.value = localStorage.getItem('casia.deviceName') || '';
   setupForm.waiverBypass.checked = !!s.waiverBypass;
@@ -254,6 +255,39 @@ $id('btn-new-event').onclick = async () => {
     msg('setup-msg', `Created "${name}". Check the date and credits, then Save.` + (recorded ? '' : ' CASIA could not record it, so it can only be deleted in the ORK.'));
   } catch (err) {
     msg('setup-msg', 'Could not create the event: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
+// Adds a date to the chosen event (a weekly event's next night) with its latest occurrence's times and place, and
+// selects it. If the event already has that date, it just selects it. ORK checks the officer's create grant.
+$id('btn-add-date').onclick = async () => {
+  const f = setupForm, eventId = Number(f.eventId.value), date = f.addDate.value;
+  if (!eventId || !date) return msg('setup-msg', 'Choose an event and the date to add.');
+  const name = f.eventId.selectedOptions[0].textContent;
+  const btn = $id('btn-add-date');
+  btn.disabled = true;
+  msg('setup-msg', 'Adding the date in the ORK…');
+  try {
+    const details = await loadOccurrences(f.detailId, eventId); // fresh, newest first
+    const same = details.find(x => x.EventStart.slice(0, 10) === date);
+    let detailId = same && same.EventCalendarDetailId;
+    if (!same) {
+      const latest = details[0];
+      const det = await ork('Event/CreateEventDetails', { Token: jsork.TOKEN, EventId: eventId, Current: 1,
+        ...CasiaMatch.occurrenceOn(date, latest) }, 'POST');
+      detailId = ok(det) && newId(det);
+      if (!detailId) throw det;
+      addLog('event-date-added', null, `${name} (event ${eventId}, ${date})`);
+      await loadOccurrences(f.detailId, eventId);
+    }
+    f.detailId.value = detailId;
+    f.date.value = date;
+    setupDirty = true;
+    $id('add-date').open = false;
+    msg('setup-msg', (same ? `"${name}" already has ${date}, so it's selected.` : `Added ${date} to "${name}".`) + ' Check the credits, then Save.');
+  } catch (err) {
+    msg('setup-msg', 'Could not add the date: ' + errText(err));
   } finally {
     btn.disabled = false;
   }

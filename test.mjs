@@ -1,7 +1,20 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, isLadder, isCustomAward, levelChoices, masterAllowed, duplicateOf, titleGroup, nearLevelText, deviceLabel, toCsv, carriesSecret } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, isLadder, isCustomAward, levelChoices, masterAllowed, duplicateOf, titleGroup, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn } = createRequire(import.meta.url)('./match.js');
+
+const night = { EventStart: '2026-12-02 18:30:00', EventEnd: '2026-12-03 00:00:00' };
+assert.deepEqual(occurrenceOn('2026-12-09', night), { EventStart: '2026-12-09 18:30:00', EventEnd: '2026-12-10 00:00:00', Description: '' }, 'ends at midnight: next day kept');
+assert.deepEqual(occurrenceOn('2026-12-31', night), { EventStart: '2026-12-31 18:30:00', EventEnd: '2027-01-01 00:00:00', Description: '' }, 'across the new year');
+assert.deepEqual(occurrenceOn('2027-03-14', { EventStart: '2026-12-02 18:30:00', EventEnd: '2026-12-02 23:59:00' }),
+  { EventStart: '2027-03-14 18:30:00', EventEnd: '2027-03-14 23:59:00', Description: '' }, 'same-day event, DST day');
+assert.deepEqual(occurrenceOn('2026-12-09', { EventStart: '2026-12-02 18:30:00', EventEnd: null }),
+  { EventStart: '2026-12-09 18:30:00', EventEnd: '2026-12-09 18:30:00', Description: '' }, 'no end: ends at its start');
+assert.deepEqual(occurrenceOn('2026-12-09', undefined), { EventStart: '2026-12-09 00:00:00', EventEnd: '2026-12-09 23:59:00', Description: '' }, 'no earlier occurrence');
+assert.deepEqual(occurrenceOn('2026-12-09', { ...night, EventCalendarDetailId: 9843, EventId: 18221, AtParkId: 12, Current: 1, Price: 0,
+  Description: 'Weekly', Url: '', City: 'Rochester', MapURL: 'https://maps/x', Address: null, Modified: 'x' }),
+  { AtParkId: 12, Price: 0, Description: 'Weekly', City: 'Rochester', MapUrl: 'https://maps/x', EventStart: '2026-12-09 18:30:00', EventEnd: '2026-12-10 00:00:00' },
+  'copies place, price and links; not ids or blanks; MapURL sent as MapUrl');
 
 assert.equal(nearLevelText(2), '', '3 credits away: nothing');
 assert.equal(nearLevelText(3), '2 credits to go until level 2.');

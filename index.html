@@ -46,6 +46,12 @@
       <label class="park-only">Park <select name="parkId"></select></label>
       <label class="event-only">Event <select name="eventId"></select></label>
       <label class="event-only">Occurrence <select name="detailId"></select></label>
+      <details id="add-date" class="event-only">
+        <summary>Add a date to this event</summary>
+        <label>Date <input name="addDate" type="date"></label>
+        <small class="hint">Same times and place as the event's latest occurrence.</small>
+        <button type="button" id="btn-add-date">Add date in the ORK</button>
+      </details>
       <details id="new-event" class="event-only">
         <summary>Create a new event</summary>
         <label>Event name <input name="newName" autocomplete="off"></label>
@@ -236,7 +242,7 @@
 
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
-<script src="match.js?v=9"></script>
-<script src="app.js?v=39"></script>
+<script src="match.js?v=10"></script>
+<script src="app.js?v=40"></script>
 </body>
 </html>

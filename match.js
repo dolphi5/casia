@@ -152,7 +152,22 @@
   // Does this form-encoded ORK request carry a session token or password? Those must not travel in a URL.
   const carriesSecret = data => /(^|&)(Token|request%5B(Token|Password)%5D)=/.test(String(data ?? ''));
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, TITLE_GROUPS, isLadder, isCustomAward, levelChoices, masterAllowed, duplicateOf, titleGroup, nearLevelText, deviceLabel, toCsv, carriesSecret };
+  // Event/CreateEventDetails fields for a recurring event's next occurrence: a copy of the latest one (an Event/GetEventDetails
+  // entry) moved to `date` ("YYYY-MM-DD"), keeping how many days it spans (6:30 PM to midnight the next day stays that).
+  // No earlier occurrence: all day. ORK times are "YYYY-MM-DD HH:MM:SS".
+  function occurrenceOn(date, latest) {
+    const day = (d, add) => new Date(Date.parse(d + 'T00:00Z') + add * 864e5).toISOString().slice(0, 10);
+    if (!latest) return { EventStart: date + ' 00:00:00', EventEnd: date + ' 23:59:00', Description: '' };
+    const start = latest.EventStart, end = latest.EventEnd > start ? latest.EventEnd : start;
+    const span = Math.round((Date.parse(end.slice(0, 10) + 'T00:00Z') - Date.parse(start.slice(0, 10) + 'T00:00Z')) / 864e5);
+    // GetEventDetails says MapURL; CreateEventDetails reads MapUrl. Empty values are left out, so the ORK keeps its defaults.
+    const copy = { ...latest, MapUrl: latest.MapURL };
+    const keep = ['AtParkId', 'Price', 'Description', 'Url', 'UrlName', 'Address', 'Province', 'PostalCode', 'City', 'Country', 'MapUrl', 'MapUrlName'];
+    return { Description: '', ...Object.fromEntries(keep.filter(k => copy[k] != null && copy[k] !== '').map(k => [k, copy[k]])),
+      EventStart: date + start.slice(10), EventEnd: day(date, span) + end.slice(10) };
+  }
+
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, TITLE_GROUPS, isLadder, isCustomAward, levelChoices, masterAllowed, duplicateOf, titleGroup, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);
