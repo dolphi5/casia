@@ -13,10 +13,15 @@ if (empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: jo
 
 [$in] = casia_require_officer();
 
-// shortcut: newest 1000 submissions only; older waivers are not found and the player re-signs. Page with offset if that bites.
-$jf = get_json('https://api.jotform.com/form/' . WAIVER_FORM_ID . '/submissions?' .
-  http_build_query(['apiKey' => $config['jotform_key'], 'limit' => 1000, 'orderby' => 'created_at']));
-if (($jf['responseCode'] ?? 0) !== 200) reply(502, ['error' => 'Jotform: ' . ($jf['message'] ?? 'no reply')]);
-
-$found = casia_find_waiver($jf['content'] ?? [], $in);
+// Reads 1000 at a time, newest first, until a match or the last page. Jotform's API has no documented name search.
+// The 20-page cap (20,000 submissions) only stops a runaway loop.
+$found = null;
+for ($offset = 0; $offset < 20000 && !$found; $offset += 1000) {
+  $jf = get_json('https://api.jotform.com/form/' . WAIVER_FORM_ID . '/submissions?' .
+    http_build_query(['apiKey' => $config['jotform_key'], 'offset' => $offset, 'limit' => 1000, 'orderby' => 'created_at']));
+  if (($jf['responseCode'] ?? 0) !== 200) reply(502, ['error' => 'Jotform: ' . ($jf['message'] ?? 'no reply')]);
+  $page = $jf['content'] ?? [];
+  $found = casia_find_waiver($page, $in);
+  if (count($page) < 1000) break;
+}
 reply(200, ['found' => $found !== null, 'id' => $found['id'] ?? null]);
