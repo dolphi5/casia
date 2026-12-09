@@ -21,15 +21,18 @@ function casia_config() {
 }
 
 // This site's MySQL database (test and live each have their own). Tables are created on first use.
-function casia_db() {
+// $reconnect opens a new connection, for after slow outside calls during which the host may drop an idle one.
+function casia_db($reconnect = false) {
   static $db = null;
-  if ($db) return $db;
+  if ($db && !$reconnect) return $db;
   $c = casia_config();
   if (empty($c['db_name']) || empty($c['db_user']) || !isset($c['db_pass'])) reply(500, ['error' => 'Server not set up: database settings are missing from casia-config.php.']);
   // Database errors go to the server's error log; the browser gets a plain message. An open transaction rolls back on exit.
   set_exception_handler(function ($e) {
     error_log('CASIA: ' . $e->getMessage());
-    reply(500, ['error' => 'The CASIA database is not available. Please try again. (code ' . $e->getCode() . ')']);
+    // MySQL's own error number (e.g. 2006) says more than the SQLSTATE (often just HY000).
+    $code = $e instanceof PDOException && !empty($e->errorInfo[1]) ? $e->errorInfo[1] : $e->getCode();
+    reply(500, ['error' => 'The CASIA database is not available. Please try again. (code ' . $code . ')']);
   });
   $db = new PDO('mysql:host=localhost;dbname=' . $c['db_name'] . ';charset=utf8mb4', $c['db_user'], $c['db_pass'],
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);

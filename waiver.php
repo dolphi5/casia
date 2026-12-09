@@ -26,7 +26,7 @@ function jotform_page($key, $offset) {
 // Jotform's API has no documented name search, so all submissions are read once a day (about 4 calls) and kept here.
 // A miss re-reads the newest page, which catches a waiver signed since, such as the one the kiosk just showed.
 $db = casia_db();
-$save = fn($day, $rows) => $db->prepare('REPLACE INTO casia_waiver_cache (id, loaded_on, data) VALUES (1, ?, ?)')
+$save = fn($day, $rows) => casia_db(true)->prepare('REPLACE INTO casia_waiver_cache (id, loaded_on, data) VALUES (1, ?, ?)')
   ->execute([$day, json_encode(array_values($rows), JSON_INVALID_UTF8_SUBSTITUTE)]);
 $today = date('Y-m-d');
 $cache = $db->query('SELECT loaded_on, data FROM casia_waiver_cache WHERE id = 1')->fetch();
