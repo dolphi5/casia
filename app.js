@@ -1,6 +1,8 @@
 /* global $, jsork, CasiaMatch */
 'use strict';
 
+const VERSION = '1.0'; // bump on each release
+for (const v of document.querySelectorAll('.app-version')) v.textContent = VERSION;
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
 const RESET_MS = 3000;

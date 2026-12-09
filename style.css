@@ -75,3 +75,4 @@ td.muted { opacity: .6; font-style: italic; }
 body.mode-park .event-only, body.mode-event .park-only { display: none; }
 #new-event { margin: .6rem 0; }
 #new-event summary { cursor: pointer; color: #23395b; font-weight: bold; }
+#kiosk-version { position: fixed; left: .6rem; bottom: .3rem; margin: 0; font-size: .8rem; color: #757575; pointer-events: none; } /* same grey as input placeholders */

@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <header>
   <div class="menu">
     <h1><button aria-haspopup="true">CASIA</button></h1>
     <ul id="about-menu">
-      <li>Complete Amtgard Sign In Application, version BETA 1.0</li>
+      <li>Complete Amtgard Sign In Application, version <span class="app-version"></span></li>
       <li><a href="https://ork.amtgard.com/orkui/index.php?Route=" target="_blank" rel="noopener">Amtgard ORK</a></li>
       <li><a href="mailto:admin@casia-polaris.com?subject=CASIA%20Feedback" target="_blank" rel="noopener">Feedback</a></li>
       <li id="logout-item"><button id="btn-logout">Log out</button></li>
@@ -72,6 +72,7 @@
   </section>
 
   <section id="kiosk" hidden>
+    <p id="kiosk-version">CASIA <span class="app-version"></span></p>
     <div id="k-search">
       <h2>Sign in</h2>
       <form id="search-form">
@@ -246,6 +247,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
 <script src="match.js?v=10"></script>
-<script src="app.js?v=42"></script>
+<script src="app.js?v=43"></script>
 </body>
 </html>
