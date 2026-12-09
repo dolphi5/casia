@@ -44,6 +44,8 @@ function casia_db() {
   $db->exec('CREATE TABLE IF NOT EXISTS casia_link_request (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, code CHAR(24) NOT NULL,
     mundane_id INT NOT NULL, data TEXT NOT NULL, UNIQUE (code, mundane_id))' . $table);
   $db->exec('CREATE TABLE IF NOT EXISTS casia_event (event_id INT PRIMARY KEY, officer_id INT NOT NULL, created_at DATETIME NOT NULL)' . $table);
+  // One row: the day's copy of the Jotform waivers (id and names only) for waiver.php.
+  $db->exec('CREATE TABLE IF NOT EXISTS casia_waiver_cache (id TINYINT PRIMARY KEY, loaded_on DATE NOT NULL, data MEDIUMTEXT NOT NULL)' . $table);
   return $db;
 }
 

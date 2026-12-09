@@ -15,6 +15,8 @@ $subs = [
   sub('d', [17 => ['text' => "Parent/Guardian's Printed Name", 'answer' => 'Pat Parent']]),
   sub('e', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Élan']]),
 ];
+$subs = casia_waiver_rows($subs);
+check(count($subs) === 4 && $subs['b']['amtgard'] === 'bayrd' && $subs['a']['printed'] === 'jane doe', 'rows: trimmed to id and names, deleted dropped');
 
 check((casia_find_waiver($subs, ['persona' => 'bayrd'])['id'] ?? null) === 'b', 'persona match, case/space-insensitive');
 check((casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'])['id'] ?? null) === 'a', 'printed-name match');

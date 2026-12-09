@@ -7,21 +7,46 @@ header('Content-Type: application/json');
 header('Cache-Control: no-store');
 
 const WAIVER_FORM_ID = '223244404626147';
+const PAGE = 1000;
 
 $config = casia_config();
 if (empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: jotform_key is missing from casia-config.php.']);
 
 [$in] = casia_require_officer();
 
-// Reads 1000 at a time, newest first, until a match or the last page. Jotform's API has no documented name search.
-// The 20-page cap (20,000 submissions) only stops a runaway loop.
-$found = null;
-for ($offset = 0; $offset < 20000 && !$found; $offset += 1000) {
+// One page of submissions, newest first: [rows, how many Jotform sent].
+function jotform_page($key, $offset) {
   $jf = get_json('https://api.jotform.com/form/' . WAIVER_FORM_ID . '/submissions?' .
-    http_build_query(['apiKey' => $config['jotform_key'], 'offset' => $offset, 'limit' => 1000, 'orderby' => 'created_at']));
+    http_build_query(['apiKey' => $key, 'offset' => $offset, 'limit' => PAGE, 'orderby' => 'created_at']));
   if (($jf['responseCode'] ?? 0) !== 200) reply(502, ['error' => 'Jotform: ' . ($jf['message'] ?? 'no reply')]);
-  $page = $jf['content'] ?? [];
-  $found = casia_find_waiver($page, $in);
-  if (count($page) < 1000) break;
+  $content = $jf['content'] ?? [];
+  return [casia_waiver_rows($content), count($content)];
+}
+
+// Jotform's API has no documented name search, so all submissions are read once a day (about 4 calls) and kept here.
+// A miss re-reads the newest page, which catches a waiver signed since, such as the one the kiosk just showed.
+$db = casia_db();
+$save = fn($day, $rows) => $db->prepare('REPLACE INTO casia_waiver_cache (id, loaded_on, data) VALUES (1, ?, ?)')
+  ->execute([$day, json_encode(array_values($rows), JSON_INVALID_UTF8_SUBSTITUTE)]);
+$today = date('Y-m-d');
+$cache = $db->query('SELECT loaded_on, data FROM casia_waiver_cache WHERE id = 1')->fetch();
+
+if ($cache && $cache['loaded_on'] === $today) {
+  $rows = array_column(json_decode($cache['data'], true) ?: [], null, 'id');
+  $found = casia_find_waiver($rows, $in);
+  if (!$found) {
+    [$new] = jotform_page($config['jotform_key'], 0);
+    $found = casia_find_waiver($new, $in);
+    $save($today, $new + $rows);
+  }
+} else {
+  $rows = [];
+  for ($offset = 0; $offset < 20 * PAGE; $offset += PAGE) { // the cap only stops a runaway loop
+    [$page, $sent] = jotform_page($config['jotform_key'], $offset);
+    $rows += $page;
+    if ($sent < PAGE) break;
+  }
+  $save($today, $rows);
+  $found = casia_find_waiver($rows, $in);
 }
 reply(200, ['found' => $found !== null, 'id' => $found['id'] ?? null]);

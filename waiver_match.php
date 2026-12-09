@@ -12,23 +12,32 @@ function casia_answer_text($a) {
   return casia_norm(is_array($answer) ? implode(' ', $answer) : $answer);
 }
 
-// Returns the first active submission matching the player (keys persona, given, surname), or null.
+// Jotform submissions cut down to what matching needs, keyed by submission id; deleted ones are dropped.
+function casia_waiver_rows(array $submissions) {
+  $rows = [];
+  foreach ($submissions as $sub) {
+    if (($sub['status'] ?? '') === 'DELETED') continue;
+    $row = ['id' => (string)($sub['id'] ?? ''), 'amtgard' => '', 'printed' => ''];
+    foreach ($sub['answers'] ?? [] as $a) {
+      $label = casia_norm($a['text'] ?? '');
+      if (str_contains($label, 'amtgard name')) $row['amtgard'] = casia_answer_text($a);
+      elseif (str_contains($label, 'participant') && str_contains($label, 'printed name')) $row['printed'] = casia_answer_text($a);
+    }
+    $rows[$row['id']] = $row;
+  }
+  return $rows;
+}
+
+// Returns the first row (from casia_waiver_rows) matching the player (keys persona, given, surname), or null.
 // Personas aren't unique, so a persona match also needs the printed name to end in the player's surname,
 // unless the ORK gave no surname.
-function casia_find_waiver(array $submissions, array $player) {
+function casia_find_waiver(array $rows, array $player) {
   $persona = casia_norm($player['persona'] ?? '');
   $surname = casia_norm($player['surname'] ?? '');
   $mundane = casia_norm(($player['given'] ?? '') . ' ' . ($player['surname'] ?? ''));
-  foreach ($submissions as $sub) {
-    if (($sub['status'] ?? '') === 'DELETED') continue;
-    $amtgard = $printed = '';
-    foreach ($sub['answers'] ?? [] as $a) {
-      $label = casia_norm($a['text'] ?? '');
-      if (str_contains($label, 'amtgard name')) $amtgard = casia_answer_text($a);
-      elseif (str_contains($label, 'participant') && str_contains($label, 'printed name')) $printed = casia_answer_text($a);
-    }
-    if ($mundane !== '' && $printed === $mundane) return $sub;
-    if ($persona !== '' && $amtgard === $persona && ($surname === '' || str_ends_with(' ' . $printed, ' ' . $surname))) return $sub;
+  foreach ($rows as $r) {
+    if ($mundane !== '' && $r['printed'] === $mundane) return $r;
+    if ($persona !== '' && $r['amtgard'] === $persona && ($surname === '' || str_ends_with(' ' . $r['printed'], ' ' . $surname))) return $r;
   }
   return null;
 }
