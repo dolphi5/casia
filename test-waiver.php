@@ -2,6 +2,7 @@
 // Run: php test-waiver.php
 if (PHP_SAPI !== 'cli') exit;
 require __DIR__ . '/waiver_match.php';
+require __DIR__ . '/server_lib.php';
 
 function check($cond, $what) { if (!$cond) { fwrite(STDERR, "FAIL: $what\n"); exit(1); } }
 function sub($id, $answers, $status = 'ACTIVE') { return ['id' => $id, 'status' => $status, 'answers' => $answers]; }
@@ -12,8 +13,13 @@ $subs = [
             22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => ' Bayrd ']]),
   sub('c', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Ghost']], 'DELETED'),
   sub('d', [17 => ['text' => "Parent/Guardian's Printed Name", 'answer' => 'Pat Parent']]),
-  sub('e', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Élan']]),
+  sub('e', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Élan'],
+            30 => ['text' => 'Ork Profile', 'answer' => ' https://ork.amtgard.com/orkui/index.php?Route=Player/index/42 ']]),
 ];
+$subs = casia_waiver_rows($subs);
+check(count($subs) === 4 && $subs['b']['amtgard'] === 'bayrd' && $subs['a']['printed'] === 'jane doe', 'rows: trimmed to id and names, deleted dropped');
+check($subs['e']['ork'] === 'https://ork.amtgard.com/orkui/index.php?Route=Player/index/42' && $subs['e']['orkQid'] === '30' && $subs['a']['ork'] === '', 'rows: ORK link kept as typed, with its question id');
+check(casia_ork_qid($subs) === '30' && casia_ork_qid([]) === '', 'ORK question id from any row that has it');
 
 check((casia_find_waiver($subs, ['persona' => 'bayrd'])['id'] ?? null) === 'b', 'persona match, case/space-insensitive');
 check((casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'])['id'] ?? null) === 'a', 'printed-name match');
@@ -21,4 +27,40 @@ check(casia_find_waiver($subs, ['persona' => 'Ghost']) === null, 'deleted submis
 check(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'Pat', 'surname' => 'Parent']) === null, 'guardian name is not the participant');
 check(casia_find_waiver($subs, ['persona' => '', 'given' => '', 'surname' => '']) === null, 'blank player never matches');
 check((casia_find_waiver($subs, ['persona' => 'élan'])['id'] ?? null) === 'e', 'non-ASCII lowercase');
+check((casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Samuel', 'surname' => 'SMITH'])['id'] ?? null) === 'b', 'persona match with the same surname');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Kim', 'surname' => 'Jones']) === null, 'same persona, other surname: not their waiver');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Mith']) === null, 'surname must be a whole word');
+
+$auths = [['Type' => 'Park', 'Id' => '12'], ['Type' => 'Event', 'Id' => '5']];
+check(casia_kingdom_officer($auths, 27, [11, 12]), 'officer: own kingdom park');
+check(!casia_kingdom_officer($auths, 27, [11]), 'officer: park in another kingdom refused');
+check(casia_kingdom_officer([['Type' => 'Kingdom', 'Id' => '27']], 27, []) && !casia_kingdom_officer([['Type' => 'Kingdom', 'Id' => '10']], 27, []), 'officer: own kingdom only');
+check(casia_kingdom_officer([['Type' => 'admin', 'Id' => '0']], 27, []), 'officer: ORK admin');
+check(!casia_kingdom_officer([['Type' => 'Event', 'Id' => '27']], 27, [27]) && !casia_kingdom_officer([], 27, []), 'officer: event grant or none refused');
+
+$e = casia_log_entry(['type' => ' sign-in ', 'persona' => ['x'], 'mundaneId' => '42', 'detail' => str_repeat('d', 600), 'officerId' => 999], 7, 'Yngvarr', 'T');
+check($e['type'] === 'sign-in' && $e['persona'] === '' && $e['mundaneId'] === 42, 'log entry: trimmed, non-text dropped');
+check($e['officerId'] === 7 && $e['at'] === 'T', 'log entry: server sets officer id and time, not the device');
+check(mb_strlen($e['detail']) === 500, 'log entry: detail capped');
+
+$l = casia_link_from_setup(['mode' => 'park', 'parkId' => '12', 'date' => '2026-10-31', 'credits' => 1, 'label' => ' Ethereal Tides '], 7, 'T');
+check(is_array($l) && $l['officerId'] === 7 && $l['setup']['parkId'] === 12 && $l['label'] === 'Ethereal Tides', 'link: park setup kept');
+check($l['expires'] === strtotime('2026-11-01 23:59:59'), 'link: park day open until end of next day');
+$l = casia_link_from_setup(['mode' => 'event', 'eventId' => 3, 'detailId' => 9, 'date' => '2026-10-31', 'credits' => 2], 7, 'T');
+check($l['expires'] === strtotime('2026-11-03 23:59:59'), 'link: event open three days past its start');
+check(is_string(casia_link_from_setup(['mode' => 'event', 'eventId' => 3, 'date' => '2026-10-31', 'credits' => 1], 7, 'T')), 'link: event needs an occurrence');
+check(is_string(casia_link_from_setup(['mode' => 'park', 'parkId' => 12, 'date' => '../x', 'credits' => 1], 7, 'T')), 'link: bad date refused');
+check(is_string(casia_link_from_setup(['mode' => 'park', 'parkId' => 12, 'date' => '2026-10-31', 'credits' => 11], 7, 'T')), 'link: credits capped');
+$r = casia_signin_request(['mundaneId' => '42', 'persona' => ' Bayrd ', 'classId' => 3, 'className' => ['x']], 'T');
+check(is_array($r) && $r['mundaneId'] === 42 && $r['persona'] === 'Bayrd' && $r['className'] === '', 'request: cleaned');
+check(is_string(casia_signin_request(['mundaneId' => 42, 'persona' => 'Bayrd'], 'T')), 'request: needs a class');
+check(casia_ork_ok(['Status' => 0]) && casia_ork_ok(['Status' => ['Status' => 0]]), 'ork: both success shapes');
+check(!casia_ork_ok(['Status' => 5]) && !casia_ork_ok(['Status' => ['Status' => 5]]) && !casia_ork_ok(null) && !casia_ork_ok([]), 'ork: refusal or no reply is not success');
+check(casia_ork_error(['Status' => 5, 'Error' => 'No']) === 'No' && casia_ork_error(['Status' => ['Status' => 5, 'Detail' => 'Why']]) === 'Why', 'ork: error text');
+check(casia_link_is_for_event('{"setup":{"mode":"event","eventId":3}}', 3), 'link: matches its event');
+check(!casia_link_is_for_event('{"setup":{"mode":"event","eventId":33}}', 3) && !casia_link_is_for_event('{"setup":{"mode":"park"}}', 3) && !casia_link_is_for_event('bad', 3), 'link: other events, park days and bad data do not match');
+check(casia_attendance_count(['Status' => ['Status' => 0], 'Attendance' => [[], []]]) === 2, 'attendance: counts rows');
+check(casia_attendance_count(['Status' => ['Status' => 5]]) === 0 && casia_attendance_count(null) === null, 'attendance: no rows is 0, no reply is null');
+check(casia_signin_warning(0, 0) === null, 'warning: none without sign-ins');
+check(str_contains(casia_signin_warning(2, 0), '2 in the ORK') && str_contains(casia_signin_warning(0, 1), '1 sign-in link request)') && str_contains(casia_signin_warning(1, 3), '1 in the ORK, 3 sign-in link requests'), 'warning: says what exists');
 echo "ok\n";

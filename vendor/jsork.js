@@ -2,6 +2,8 @@
 //     https://github.com/kenwalker/jsork
 //     (c) 2017 Ken Walker
 //     jsork may be freely distributed under the MIT license.
+//     CASIA patch: .fail(reject) added to park.createPlayer, kingdom.getEvents and event.addAttendance so a dropped
+//     request errors instead of hanging. Re-apply if this file is replaced.
 
 (function() {
 
@@ -40,10 +42,43 @@
   jsork.VERSION = '1.0';
   jsork.TOKEN = null;
   jsork.TIMEOUT = null;
+  jsork.CLIENT = 'jsork/' + jsork.VERSION;
+  // Optional Cloudflare access key (X-Ork-Key), sent only when a consuming
+  // site sets it after load, same as overriding jsork.CLIENT. Never put a
+  // real key in this file — it is served publicly. The mORK apps inject
+  // theirs into the built bundle at package time instead.
+  jsork.ORK_KEY = null;
 
 
-  // var ork = 'http://localhost:19080/orkservice/Json/index.php';
+  // var ork = 'http://localhost/ork/orkservice/Json/index.php';
+
+  // var ork = 'http://192.168.2.21/ork/orkservice/Json/index.php';
+  // var ork = 'https://amtgard.com/ork/orkservice/Json/index.php';
+  // var ork = 'https://staging.amtgard.com/ork/orkservice/Json/index.php';
+
   var ork = 'https://ork.amtgard.com/orkservice/Json/index.php';
+  // ork = 'https://ork7.dev.amtgard.com/orkservice/Json/index.php'
+
+  // Every ORK request carries X-ORK-Client (the same string sent as the
+  // Client body field at login): the ORK identifies clients by
+  // HTTP_X_ORK_CLIENT for its Platform Trends tally, falling back to the
+  // User-Agent, which buckets jsork traffic under generic browsers. Same
+  // convention as the mORK apps. The API's CORS config allows this header.
+  if (typeof $ !== 'undefined' && $.ajaxPrefilter) {
+    $.ajaxPrefilter(function(options, originalOptions, jqXHR) {
+      if (options.url && (options.url.indexOf(ork) === 0 || options.url.indexOf('ork.amtgard.com') !== -1)) {
+        // No network at all (e.g. airplane mode): fail fast instead of
+        // hanging for the full ajax timeout before falling back to offline.
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          options.timeout = 1;
+        }
+        jqXHR.setRequestHeader('X-ORK-Client', jsork.CLIENT);
+        if (jsork.ORK_KEY) {
+          jqXHR.setRequestHeader('X-Ork-Key', jsork.ORK_KEY);
+        }
+      }
+    });
+  }
 
   jsork.filters = {
     ACTIVE: 0,
@@ -57,9 +92,6 @@
     ROSE: ''
   };
 
-  jsork.setOrk = function(url) {
-    ork = url;
-  };
 
   jsork.login = function(username, password) {
     $.ajaxSetup({timeout: 20000});
@@ -67,27 +99,22 @@
     username = username.trim();
     password = password.trim();
     var promise = new Promise(function(resolve, reject) {
-      $.getJSON(ork + '?request=',
-        { 
+      $.post(ork + '?request=',
+        {
           call: 'Authorization/Authorize',
           request: {
             UserName: username,
-            Password: password
+            Password: password,
+            Client: jsork.CLIENT
           }
         },
         function(data) {
           if (data.Status.Status === 0) {
-            // if (!data.Token || !data.UserId) {
-            //   reject("Invalid info returned after login");
-            //   return;
-            // }
             jsork.TOKEN = data.Token;
             jsork.player.getInfo(data.UserId).then(function(player) {
               player.Timeout = data.Timeout;
               player.Token = data.Token;
               resolve(player);
-            // }).catch(function(error) {
-            //   reject("failed to retried player info after login");
             });
           } else {
             reject(data);
@@ -97,6 +124,34 @@
       });
     });
     return promise;
+  };
+
+  jsork.resumeSession = function(token) {
+    $.ajaxSetup({timeout: 20000});
+    return new Promise(function(resolve, reject) {
+      $.post(ork + '?request=',
+        {
+          call: 'Authorization/Authorize',
+          request: {
+            Token: token,
+            Client: jsork.CLIENT
+          }
+        },
+        function(data) {
+          if (data.Status.Status === 0) {
+            jsork.TOKEN = data.Token;
+            resolve({
+              MundaneId: data.UserId,
+              Token: data.Token,
+              Timeout: data.Timeout
+            });
+          } else {
+            reject(data);
+          }
+        }, 'json').fail(function(error, textStatus) {
+        reject(textStatus);
+      });
+    });
   };
 
   jsork.logout = function() {
@@ -109,7 +164,7 @@
 
   jsork.getAuthorizations = function(mundaneId) {
     var promise = new Promise(function(resolve) {
-      $.getJSON(ork + '?request=',
+      $.post(ork + '?request=',
         {
           call: 'Authorization/GetAuthorizations',
           request: {
@@ -126,7 +181,7 @@
 
   jsork.removeParkAttendance = function (attendanceId) {
     var promise = new Promise(function (resolve, reject) {
-      $.getJSON(ork + '?request=',
+      $.post(ork + '?request=',
         {
           call: 'Attendance/RemoveAttendance',
           request: {
@@ -149,7 +204,7 @@
 
   jsork.addParkAttendance = function (mundane_id, persona, class_id, date, credits, flavor, park_id, calendar_event_id) {
     var promise = new Promise(function (resolve, reject) {
-      $.getJSON(ork + '?request=',
+      $.post(ork + '?request=',
         {
           call: 'Attendance/AddAttendance',
           request: {
@@ -181,35 +236,6 @@
   // Define all the Kingdom applicable APIs
   jsork.kingdom = {};
 
-  jsork.kingdom.getAttendance = function(kingdomId, date) {
-    var promise = new Promise(function(resolve, reject) {
-      var month = date.getMonth() + 1; //months from 1-12
-      var day = date.getUTCDate();
-      var year = date.getFullYear();
-      var requestDate = year + '-' + month + '-' + day;
-      var request =
-          {
-            KingdomId: kingdomId,
-            Date: requestDate
-          };
-      $.getJSON(ork + '?request=',
-        {
-          call: 'Report/AttendanceForDate',
-          request: request
-        },
-        function(data) {
-          if (data.Status.Status === 0 || data.Status === true) {
-            resolve(data.Attendance);
-          } else {
-            resolve([]);
-          }
-        }).fail(function(error, textStatus) {
-        reject(textStatus);
-      });
-    });
-    return promise;
-  };
-
   jsork.kingdom.getKingdoms = function() {
     var promise = new Promise(function(resolve, reject) {
       $.getJSON(ork + '?request=',
@@ -233,15 +259,23 @@
     return promise;
   };
 
-  jsork.kingdom.getAllParks = async function () {
-    const kingdomsArray = await jsork.kingdom.getKingdoms();
-
-    const parkPromises = kingdomsArray.map(
-      aKingdom => jsork.kingdom.getParks(aKingdom.KingdomId)
-    );
-    const parkResults = await Promise.all(parkPromises);
-
-    return parkResults.flat().filter(park => park.Active === 'Active');
+  jsork.kingdom.getAllParks = function() {
+    var kingdoms = jsork.kingdom.getKingdoms();
+    kingdoms.then(function(kingdomsArray) {
+      var allParkPromises = [];
+      kingdomsArray.forEach(function(aKingdom) {
+        allParkPromises.push(jsork.kingdom.getParks(aKingdom.KingdomId));
+      });
+      return Promise.all(allParkPromises).then(function(result) {
+        var toReturn = result.reduce(function(acc, val) {
+          return acc.concat(val.filter(function(park) {
+            return park.Active === 'Active';
+          }));
+        });
+        return toReturn;
+      });
+    });
+    return kingdoms;
   };
 
   jsork.kingdom.getParks = function(kingdomID) {
@@ -348,7 +382,7 @@
             Type: 'Kingdom'
           };
       jsork._priv.addFilterToPlayerRequest(request, filter);
-      $.getJSON(ork + '?request=',
+      $.post(ork + '?request=',
         {
           call: 'Report/GetPlayerRoster',
           request: request
@@ -356,24 +390,6 @@
         function(data) {
           if (data.Status.Status === 0 || data.Status === true) {
             resolve(data.Roster);
-          } else {
-            resolve([]);
-          }
-        });
-    });
-    return promise;
-  };
-
-  jsork.kingdom.getReeveQualified = function(kingdomId) {
-    var promise = new Promise(function(resolve) {
-      $.getJSON(ork + '?request=',
-        {
-          call: 'Report/GetReeveQualified',
-          request: {KingdomId: kingdomId}
-        },
-        function(data) {
-          if (data.Status.Status === 0) {
-            resolve(data.ReeveQualified);
           } else {
             resolve([]);
           }
@@ -497,6 +513,59 @@
             resolve([]);
           }
         });
+    });
+    return promise;
+  };
+
+  jsork.kingdom.getAttendance = function(kingdomId, numMonths) {
+    var promise = new Promise(function(resolve) {
+      var request =
+          {
+            KingdomId: kingdomId,
+            PerMonths: 1,
+            Periods: numMonths
+          };
+      $.getJSON(ork + '?request=',
+        {
+          call: 'Report/AttendanceSummary',
+          request: request
+        },
+        function(data) {
+          if (data.Status.Status === 0 || data.Status === true) {
+            resolve(data.Dates);
+          } else {
+            resolve([]);
+          }
+        });
+    });
+    return promise;
+  };
+
+  jsork.kingdom.getAttendanceForDate = function(kingdomId, date) {
+    var promise = new Promise(function(resolve, reject) {
+      var month = date.getUTCMonth() + 1; //months from 1-12
+      var day = date.getUTCDate();
+      var year = date.getFullYear();
+      var requestDate = year + '-' + month + '-' + day;
+      var request =
+          {
+            KingdomId: kingdomId,
+            Date: requestDate
+          };
+      $.getJSON(ork + '?request=',
+        {
+          call: 'Report/AttendanceForDate',
+          request: request
+        },
+        function(data) {
+          if (data.Status.Status === 0 || data.Status === true) {
+            resolve(data.Attendance);
+          } else {
+            resolve([]);
+          }
+        }).fail(function(error, textStatus) {
+        reject(textStatus);
+      });
     });
     return promise;
   };
@@ -742,8 +811,8 @@
   };
 
   jsork.park.createPlayer = function(parkID, userName, givenName, surname, persona, email, waivered) {
-    var promise = new Promise(function(resolve) {
-      $.getJSON(ork + '?request=',
+    var promise = new Promise(function(resolve, reject) {
+      $.post(ork + '?request=',
         {
           call: 'Player/CreatePlayer',
           request: {
@@ -764,7 +833,9 @@
           } else {
             resolve(data);
           }
-        });
+        }).fail(function (error, textStatus) {
+        reject(textStatus);
+      });
     });
     return promise;
   };
@@ -794,6 +865,56 @@
     return promise;
   };
 
+  jsork.park.getGuilds = function(parkID) {
+    var request = {
+      ParkId: parkID,
+      PerMonths: 1,
+      Periods: 6
+    };
+    var promise = new Promise(function(resolve) {
+      $.getJSON(ork + '?request=',
+        {
+          call: 'Report/Guilds',
+          request: request
+        },
+        function(data) {
+          if (data.Status.Status === 0 || data.Status === true) {
+            resolve(data.Guilds);
+          } else {
+            resolve([]);
+          }
+        });
+    });
+    return promise;
+  };
+
+  jsork.park.getRecentAttendees = function(parkID) {
+    var promise = new Promise(function(resolve, reject) {
+      var request =
+          {
+            Token: jsork.TOKEN,
+            ParkId: parkID
+          };
+      // POST (not getJSON) so the session Token travels in the request body
+      // instead of the URL query string, keeping it out of access/WAF logs.
+      $.post(ork + '?request=',
+        {
+          call: 'Report/RecentParkAttendees',
+          request: request
+        },
+        function(data) {
+          if (data.Status.Status === 0 || data.Status === true) {
+            resolve(data.Attendees || []);
+          } else {
+            resolve([]);
+          }
+        }, 'json').fail(function(error, textStatus) {
+        reject(textStatus);
+      });
+    });
+    return promise;
+  };
+
   // Define all the Player applicable APIs
   jsork.player = {};
 
@@ -804,7 +925,7 @@
             Token: jsork.TOKEN,
             MundaneId: mundaneID
           };
-      $.getJSON(ork + '?request=',
+      $.post(ork + '?request=',
         {
           call: 'Player/GetPlayer',
           request: request
@@ -1143,6 +1264,71 @@
     return promise;
   };
 
+  jsork.player.getGuilds = function(mundaneID) {
+    var request = {
+      MundaneId: mundaneID,
+      PerMonths: 1,
+      Periods: 6
+    };
+    var promise = new Promise(function(resolve) {
+      $.getJSON(ork + '?request=',
+        {
+          call: 'Report/Guilds',
+          request: request
+        },
+        function(data) {
+          if (data.Status.Status === 0 || data.Status === true) {
+            resolve(data.Guilds);
+          } else {
+            resolve([]);
+          }
+        });
+    });
+    return promise;
+  };
+
+  jsork.player.getLastAttendanceFrom = function(mundaneID, dateStart) {
+    var promise = new Promise(function(resolve, reject) {
+      var request =
+          {
+            MundaneId: mundaneID,
+            date_start: dateStart
+          };
+      $.getJSON(ork + '?request=',
+        {
+          call: 'Player/AttendanceForPlayer',
+          request: request
+        },
+        function(data) {
+          if (data.Status.Status === 0 || data.Status === true) {
+            resolve(data.Attendance);
+          } else {
+            resolve([]);
+          }
+        }).fail(function(error, textStatus) {
+        reject(textStatus);
+      });
+    });
+    return promise;
+  };
+
+  jsork.player.votingEligible = function(mundaneId) {
+    var promise = new Promise(function(resolve, reject) {
+      $.getJSON(
+        'https://ork.amtgard.com/orkui/index.php?Route=PlayerAjax/voting_eligible/' + mundaneId,
+        function(data) {
+          if (data && data.status === 0) {
+            resolve(data);
+          } else {
+            reject(data);
+          }
+        }).fail(function(error, textStatus) {
+        reject(textStatus);
+      });
+    });
+    return promise;
+  };
+
   jsork.heraldry = {};
   jsork.heraldry.getHeraldryUrl = function(id, type) {
     var promise = new Promise(function(resolve) {
@@ -1213,7 +1399,7 @@
   };
 
   jsork.kingdom.getEvents = function(kingdomId) {
-    var promise = new Promise(function(resolve) {
+    var promise = new Promise(function(resolve, reject) {
       var request =
           {
             KingdomId: kingdomId
@@ -1229,7 +1415,9 @@
           } else {
             resolve([]);
           }
-        });
+        }).fail(function (error, textStatus) {
+        reject(textStatus);
+      });
     });
     return promise;
   };
@@ -1327,31 +1515,33 @@
     return promise;
   };
 
-  jsork.event.addAttendance = function(mundane_id, persona, class_id, credits, date, flavor, calendar_event_id) {  
+  jsork.event.addAttendance = function(mundane_id, persona, class_id, credits, date, flavor, calendar_event_id) {
     var promise = new Promise(function(resolve, reject) {
-      $.getJSON(ork + '?request=',
+      $.post(ork + '?request=',
         {
           call: 'Attendance/AddAttendance',
           request: {
             Token: jsork.TOKEN,
-                              MundaneId: mundane_id,
-                              Persona: persona,
-                              ClassId: class_id,
+					          MundaneId: mundane_id,
+					          Persona: persona,
+					          ClassId: class_id,
             Credits: credits,
-                              Date: date,
-                              Flavor: flavor,
-                              Note: null,
-                              ParkId: 0,
-                              EventCalendarDetailId: calendar_event_id
-                        }
+					          Date: date,
+					          Flavor: flavor,
+					          Note: null,
+					          ParkId: 0,
+					          EventCalendarDetailId: calendar_event_id
+				        }
         },
         function(data) {
-                        if (data.Status === 0) {
+				        if (data.Status === 0) {
             resolve(data);
           } else {
-                      reject(data);
+					  reject(data);
           }
-        });
+        }).fail(function (error, textStatus) {
+        reject(textStatus);
+      });
     });
     return promise;
   };
@@ -1361,7 +1551,7 @@
 
   jsork.searchservice.searchPlayer = function(searchTerm) {
     var promise = new Promise(function(resolve, reject) {
-      $.getJSON(ork + '?',
+      $.post(ork + '?',
         {
           call: 'SearchService/Player',
           type: 'All',
@@ -1384,7 +1574,7 @@
 
   jsork.searchservice.searchPlayerUsername = function(userName) {
     var promise = new Promise(function(resolve, reject) {
-      $.getJSON(ork + '?',
+      $.post(ork + '?',
         {
           call: 'SearchService/Player',
           type: 'USER',
@@ -1405,9 +1595,9 @@
 
   jsork.searchservice.searchKingdomEvent = function(kingdomId, searchTerm) {
     var promise = new Promise(function(resolve, reject) {
-      $.getJSON(ork + '?',
+      $.post(ork + '?',
         {
-          call: 'SearchService/Event', 
+          call: 'SearchService/Event',
           kingdom_id: kingdomId,
           date_order: 'true',
           name: searchTerm,
@@ -1429,7 +1619,7 @@
 
   jsork.searchservice.searchParkEvent = function(parkId, searchTerm) {
     var promise = new Promise(function(resolve, reject) {
-      $.getJSON(ork + '?',
+      $.post(ork + '?',
         {
           call: 'SearchService/Event',
           park_id: parkId,
@@ -1453,7 +1643,7 @@
 
   jsork.searchservice.allEvents = function() {
     var promise = new Promise(function(resolve, reject) {
-      $.getJSON(ork + '?',
+      $.post(ork + '?',
         {
           call: 'SearchService/Event',
           date_order: 'true',
@@ -1470,6 +1660,29 @@
         }).fail(function (error, textStatus) {
         reject(textStatus);
       });
+    });
+    return promise;
+  };
+
+  jsork.unit = {};
+  jsork.unit.getUnit = function(unitId) {
+    var promise = new Promise(function(resolve) {
+      var request =
+          {
+            UnitId: unitId
+          };
+      $.getJSON(ork + '?request=',
+        {
+          call: 'Unit/GetUnit',
+          request: request
+        },
+        function(data) {
+          if (data.Status.Status === 0 || data.Status === true) {
+            resolve(data.Unit);
+          } else {
+            resolve([]);
+          }
+        });
     });
     return promise;
   };
@@ -1602,4 +1815,3 @@
     });
   }
 }());
-

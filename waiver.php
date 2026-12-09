@@ -1,49 +1,73 @@
 <?php
 // Kiosk waiver lookup. Checks the caller's ORK session, then searches the Polaris Jotform waivers here on the
 // server, so the Jotform key and other people's waiver data never reach the browser.
-// The key lives in casia-config.php one folder ABOVE the web root: <?php return ['jotform_key' => '...'];
 require __DIR__ . '/waiver_match.php';
+require __DIR__ . '/server_lib.php';
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 
-const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_FORM_ID = '223244404626147';
+const PAGE = 1000;
 
-function reply($code, $body) {
-  http_response_code($code);
-  echo json_encode($body);
-  exit;
+$config = casia_config();
+if (empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: jotform_key is missing from casia-config.php.']);
+
+[$in] = casia_require_officer();
+
+// One page of submissions, newest first: [rows, how many Jotform sent].
+function jotform_page($key, $offset) {
+  $jf = get_json('https://api.jotform.com/form/' . WAIVER_FORM_ID . '/submissions?' .
+    http_build_query(['apiKey' => $key, 'offset' => $offset, 'limit' => PAGE, 'orderby' => 'created_at']));
+  if (($jf['responseCode'] ?? 0) !== 200) reply(502, ['error' => 'Jotform: ' . ($jf['message'] ?? 'no reply')]);
+  $content = $jf['content'] ?? [];
+  return [casia_waiver_rows($content), count($content)];
 }
 
-function get_json($url) {
-  $ch = curl_init($url);
-  curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20]);
-  $body = curl_exec($ch);
-  curl_close($ch);
-  return json_decode((string)$body, true);
+// Jotform's API has no documented name search, so all submissions are read once a day (about 4 calls) and kept here.
+// A miss re-reads the newest page, which catches a waiver signed since, such as the one the kiosk just showed.
+$db = casia_db();
+$save = fn($day, $rows) => casia_db(true)->prepare('REPLACE INTO casia_waiver_cache (id, loaded_on, data) VALUES (1, ?, ?)')
+  ->execute([$day, json_encode(array_values($rows), JSON_INVALID_UTF8_SUBSTITUTE)]);
+$today = date('Y-m-d');
+$cache = $db->query('SELECT loaded_on, data FROM casia_waiver_cache WHERE id = 1')->fetch();
+
+$dirty = false;
+// A copy saved before rows had the ORK link counts as stale.
+if ($cache && $cache['loaded_on'] === $today && str_contains($cache['data'], '"orkQid"')) {
+  $rows = array_column(json_decode($cache['data'], true) ?: [], null, 'id');
+  $found = casia_find_waiver($rows, $in);
+  if (!$found) {
+    [$new] = jotform_page($config['jotform_key'], 0);
+    $found = casia_find_waiver($new, $in);
+    $rows = $new + $rows;
+    $dirty = true;
+  }
+} else {
+  $rows = [];
+  for ($offset = 0; $offset < 20 * PAGE; $offset += PAGE) { // the cap only stops a runaway loop
+    [$page, $sent] = jotform_page($config['jotform_key'], $offset);
+    $rows += $page;
+    if ($sent < PAGE) break;
+  }
+  $found = casia_find_waiver($rows, $in);
+  $dirty = true;
 }
 
-function ork($call, $request) {
-  return get_json(ORK . '?' . http_build_query(['call' => $call, 'request' => $request]));
+// Writes the player's ORK profile link onto a matched waiver that has none. Needs a full-access Jotform key;
+// a failure only goes to the error log, so sign-in carries on.
+$mundaneId = (int)($in['mundaneId'] ?? 0);
+$qid = casia_ork_qid($rows);
+if ($found && $found['ork'] === '' && $mundaneId > 0 && $qid !== '') {
+  $url = 'https://ork.amtgard.com/orkui/index.php?Route=Player/index/' . $mundaneId;
+  $res = get_json('https://api.jotform.com/submission/' . rawurlencode($found['id']) . '?' . http_build_query(['apiKey' => $config['jotform_key']]),
+    [CURLOPT_POSTFIELDS => http_build_query(['submission' => [$qid => $url]])]);
+  if (($res['responseCode'] ?? 0) === 200) {
+    $rows[$found['id']]['ork'] = $url;
+    $dirty = true;
+  } else {
+    error_log('CASIA: ORK link not saved on Jotform ' . $found['id'] . ': ' . ($res['message'] ?? $GLOBALS['casia_last_fail']));
+  }
 }
 
-$config = @include dirname(__DIR__) . '/casia-config.php';
-if (!is_array($config) || empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: casia-config.php is missing.']);
-
-$in = json_decode(file_get_contents('php://input'), true);
-if (!is_array($in) || empty($in['token'])) reply(401, ['error' => 'Not signed in to the ORK.']);
-
-// A live ORK session (WhoAmI validates the token) that belongs to an officer (any authorization grant).
-$me = ork('Authorization/WhoAmI', ['Token' => (string)$in['token']]);
-$userId = (int)($me['UserId'] ?? 0);
-if ($userId <= 0) reply(401, ['error' => 'ORK session not accepted: ' . ($me['Status']['Error'] ?? $me['Status']['Detail'] ?? 'no reply from the ORK')]);
-$auth = ork('Authorization/GetAuthorizations', ['MundaneId' => $userId]);
-if (empty($auth['Authorizations'])) reply(403, ['error' => 'This ORK account has no officer authorization.']);
-
-// shortcut: newest 1000 submissions only; older waivers are not found and the player re-signs. Page with offset if that bites.
-$jf = get_json('https://api.jotform.com/form/' . WAIVER_FORM_ID . '/submissions?' .
-  http_build_query(['apiKey' => $config['jotform_key'], 'limit' => 1000, 'orderby' => 'created_at']));
-if (($jf['responseCode'] ?? 0) !== 200) reply(502, ['error' => 'Jotform: ' . ($jf['message'] ?? 'no reply')]);
-
-$found = casia_find_waiver($jf['content'] ?? [], $in);
+if ($dirty) $save($today, $rows);
 reply(200, ['found' => $found !== null, 'id' => $found['id'] ?? null]);

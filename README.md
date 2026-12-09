@@ -1,16 +1,32 @@
 # CASIA — Complete Amtgard Sign In Application
 
-Kiosk sign-in for Amtgard park days and events. A static page that talks to the ORK through [jsork](https://github.com/kenwalker/jsork), plus one PHP file (`waiver.php`) that checks waivers against the Polaris Jotform server-side.
+Kiosk sign-in for Amtgard park days and events. A static page that talks to the ORK through [jsork](https://github.com/kenwalker/jsork), plus two PHP files: `waiver.php` checks waivers against the Polaris Jotform server-side, and `log.php` keeps a shared activity log for all devices.
 
-## Jotform key (server setup, once)
+## Shared log
 
-Create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it):
+`log.php` stores every device's log entries in the site's MySQL database, so each site (test and live) has its own. Officers only, same ORK check as `waiver.php`. Devices queue entries while offline and send them later.
+
+## Self sign-in links
+
+`signin.php` keeps self sign-in links in the site's MySQL database. Players can only read a link's title and add one request per player (500 per link); everything else needs an officer's ORK session.
+
+## Deleting events
+
+The ORK doesn't record which app made an event, so `event.php` keeps the IDs of events this site created in its MySQL database. Setup shows "Delete this event" only for those. If the event has sign-ins (ORK attendance, or requests on any of its links, even closed ones), it deletes nothing and shows a warning. It also refuses an event with more than one occurrence, and the ORK refuses if the officer lacks the grant. Deleting also closes the event's open links.
+
+## Server keys (setup, once per site)
+
+Create a MySQL database for the site in hPanel (one each for test and live; tables are created on first use). Then create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it). Never commit it. Hostinger doesn't back up that folder, so keep these values in a password manager, and keep all data in MySQL.
 
 ```php
-<?php return ['jotform_key' => 'YOUR-READ-ACCESS-KEY'];
+<?php return ['ork_key' => 'KEY-FROM-THE-ORK-ADMINS', 'jotform_key' => 'YOUR-READ-ACCESS-KEY',
+  'kingdom_id' => 0, // this site's ORK KingdomId (Polaris)
+  'db_name' => 'DATABASE', 'db_user' => 'DATABASE-USER', 'db_pass' => 'DATABASE-PASSWORD'];
 ```
 
-`waiver.php` only answers callers with a live ORK session that holds an officer authorization, and returns just found / not found.
+`ork_key` lets the server through ORK's bot filter, and both PHP files need it. If a leak is suspected, tell the ORK admins at once.
+
+All PHP files except the public parts of `signin.php` only answer callers with a live ORK session that holds an officer grant for `kingdom_id` or one of its parks (or an ORK admin). `waiver.php` returns just found / not found.
 
 ## Run
 
@@ -24,20 +40,22 @@ Test: `node test.mjs` and `php test-waiver.php`
 ## Flow
 
 1. The PM logs in with their ORK account.
-2. A park-only officer (ORK Park grant, no Kingdom/admin grant) goes straight to a park day at their park, dated today, 1 credit; Maintenance → Setup changes it. Everyone else gets Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in.
+2. A park-only officer (ORK Park grant, no Kingdom/admin grant) goes straight to a park day at their park, dated today, 1 credit; Maintenance → Setup changes it. Everyone else gets Setup: Park day (park ID) or Event (kingdom event + occurrence), date, credits per sign-in. Setup → "Create a new event" makes the event (run by the kingdom or a park) and its one occurrence in the ORK, using the officer's create grant. "Add a date to this event" adds an occurrence to an existing event (a weekly event's next night), copying the latest occurrence's times, place, price and links; the ORK needs a create grant on that event.
 3. Kiosk loop: search name → already signed in? → waivered in ORK?
    - If not waivered, look up the Jotform waiver. If found, set the ORK flag (PM's kingdom only). If not found, show the waiver form and look again after submit.
    - Then pick a class → attendance added → reset after 5 s.
-   - "I'm new" creates the ORK player in the PM's park. They set a password with ORK's "Forgot password".
+   - "I'm new" creates the ORK player in the PM's park, after checking the username isn't taken (the ORK would quietly add a suffix). With an email, CASIA calls `Authorization/ResetPassword`, which emails a 24-hour temporary password. Without one, CASIA makes a random password and shows it on the kiosk for a minute, with a Done button. The ORK has no "change on next login" flag, so the player is only asked to change it.
 4. Maintenance (re-enter the PM password): attendance history with Remove, this device's log, Setup, Log out.
+5. Self sign-in (replaces the Google Form): Maintenance → "Make a link for the current setup" gives a `?join=` link, open until the end of the next day (park day) or three days past the start (event). Players search their name and pick a class on their own phone; nothing reaches the ORK. With Maintenance on the same park day or occurrence, the officer taps "Load requests" (fills Bulk add with the ORK name and waiver flag), then "Add all to ORK". Bulk add also takes rows pasted from the old Google Sheet (Timestamp, Name, Persona, Class, Park), park days only; each goes to the date on its row.
 
 ## First-run checklist (not verifiable without a PM login)
 
 - [ ] `Player/UpdatePlayer` with only `Waivered` + `Active` leaves other profile fields unchanged. Try it on a test player first.
-- [ ] Park attendance with `EventCalendarDetailId: 0` shows as a normal park day in the ORK UI.
+- [x] Park attendance with `EventCalendarDetailId: 0` shows as a normal park day in the ORK UI. (Confirmed 2026-10-28, Ethereal Tides.)
 - [ ] `Attendance/RemoveAttendance` removes an event attendance row, not just park rows.
 - [ ] `Player/CreatePlayer` returns the new MundaneId in `Detail` (if not, the app falls back to a search).
-- [ ] ORK "Forgot password" emails the new player.
+- [ ] `Authorization/ResetPassword` emails the new player (fails if the ORK's outbound mail is off).
+- [ ] A new player with no email can log in with the password the kiosk showed.
 
 ## Future
 

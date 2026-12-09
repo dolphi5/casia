@@ -1,9 +1,23 @@
 /* global $, jsork, CasiaMatch */
 'use strict';
 
+const VERSION = '1.0'; // bump on each release
+for (const v of document.querySelectorAll('.app-version')) v.textContent = VERSION;
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
-const RESET_MS = 5000;
+const RESET_MS = 3000;
+const READ_MS = 5000; // for messages with instructions to read
+const NOTE_MS = 60000; // a new player's login details: shown with a Done button, long enough to write down
+
+// For new players with no email. Random per player, since a shared default would be public in this repo.
+// 4 letters + 4 digits, without look-alikes (0/O, 1/l/i), so it reads off the screen.
+const pick4 = set => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => set[n % set.length]).join('');
+const newPassword = () => pick4('abcdefghjkmnpqrstuvwxyz') + pick4('23456789');
+
+// jsork sets this only on login; a reopened tab skips login, and without it a stalled request never fails.
+$.ajaxSetup({ timeout: 20000 });
+
+jsork.CLIENT = 'CASIA/1.0'; // how the ORK admins see this app in their usage stats; the secret key stays server-side
 
 const $id = id => document.getElementById(id);
 const settings = () => JSON.parse(localStorage.getItem('casia.settings') || 'null');
@@ -21,6 +35,10 @@ function ork(call, request, method = 'GET') {
       .fail((x, status) => reject(new Error(`${call}: ${status}`)));
   });
 }
+// ORK requires tokens in the POST body, never the URL. jsork does this itself; this hook covers ork()'s GET calls.
+$.ajaxPrefilter(s => {
+  if (s.url.startsWith(ORK) && s.type.toUpperCase() === 'GET' && CasiaMatch.carriesSecret(s.data)) s.type = 'POST';
+});
 const ok = d => d && (d.Status === 0 || d.Status === true || (d.Status && d.Status.Status === 0));
 const errText = e => (e && ((e.Status && (e.Status.Detail || e.Status.Error)) || e.Detail || e.Error || e.message)) || String(e);
 const msg = (id, text) => { $id(id).textContent = text || ''; };
@@ -34,9 +52,9 @@ function el(tag, text, attrs = {}) {
 
 function show(sectionId) {
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== sectionId;
-  $id('btn-maint').hidden = sectionId !== 'kiosk';
-  // About menu only before PM login, so players at the kiosk can't wander off.
-  $id('about-menu').hidden = sectionId !== 'login';
+  $id('logout-item').hidden = !pm();
+  // No About menu on the kiosk, so players can't wander off.
+  $id('about-menu').hidden = sectionId === 'kiosk';
 }
 
 function kioskStep(stepId) {
@@ -45,17 +63,52 @@ function kioskStep(stepId) {
 }
 
 function addLog(type, player, detail = '') {
+  const entry = { at: new Date().toLocaleString(), type, persona: player && player.Persona, mundaneId: player && player.MundaneId, detail: String(detail) };
   const log = JSON.parse(localStorage.getItem('casia.log') || '[]');
-  log.unshift({ at: new Date().toLocaleString(), type, persona: player && player.Persona, mundaneId: player && player.MundaneId, detail: String(detail) });
-  // ponytail: capped at 2000 entries in localStorage; export to a file if a longer history is needed.
+  log.unshift(entry);
+  // ponytail: capped at 2000 entries in localStorage; the shared server log (log.php) keeps the full history.
   localStorage.setItem('casia.log', JSON.stringify(log.slice(0, 2000)));
+  const pending = JSON.parse(localStorage.getItem('casia.pending') || '[]');
+  pending.push({ ...entry, officer: pm() && pm().Persona, device: deviceName() });
+  localStorage.setItem('casia.pending', JSON.stringify(pending.slice(-2000)));
+  flushLog();
 }
+
+// The name set in Setup, else "Chrome on Windows · 3F9A": the random tag, kept on the device, tells apart two of the same kind.
+// Kept apart from casia.settings because a park officer's login replaces those.
+function deviceName() {
+  const named = localStorage.getItem('casia.deviceName');
+  if (named) return named;
+  let tag = localStorage.getItem('casia.device');
+  if (!tag) localStorage.setItem('casia.device', tag = Math.random().toString(16).slice(2, 6).toUpperCase());
+  return `${CasiaMatch.deviceLabel(navigator.userAgent)} · ${tag}`;
+}
+
+// Sends this device's unsent entries to the shared server log; anything not accepted stays queued for the next try.
+let flushing = false;
+async function flushLog() {
+  const queued = () => JSON.parse(localStorage.getItem('casia.pending') || '[]');
+  const batch = queued().slice(0, 200);
+  if (flushing || !pm() || !batch.length) return;
+  flushing = true;
+  let sent = false;
+  try {
+    const r = await fetch('log.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, officer: pm().Persona, entries: batch }) });
+    if (r.ok) {
+      localStorage.setItem('casia.pending', JSON.stringify(queued().slice(batch.length)));
+      sent = true;
+    }
+  } catch { /* offline: retried on the next entry or page load */ }
+  flushing = false;
+  if (sent) flushLog(); // more may have queued meanwhile
+}
+
+const configText = s => `${s.mode === 'event' ? s.eventName : s.parkName || 'Park ' + s.parkId} · ${s.date} · ${s.credits} credit${s.credits > 1 ? 's' : ''}`;
 
 function renderConfigLabel() {
   const s = settings();
   document.body.className = 'mode-' + (s ? s.mode : 'park');
-  $id('config-label').textContent = !s ? '' :
-    `${s.mode === 'event' ? s.eventName : s.parkName || 'Park ' + s.parkId} · ${s.date} · ${s.credits} credit${s.credits > 1 ? 's' : ''}`;
+  $id('config-label').textContent = s ? configText(s) : '';
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -81,7 +134,7 @@ $id('login-form').onsubmit = async e => {
       addLog('setup', null, `park ${parkId} ${today()} (park officer default)`);
       return startKiosk();
     }
-    settings() ? startKiosk() : openSetup();
+    resume();
   } catch (err) {
     msg('login-msg', 'Login failed: ' + errText(err));
   }
@@ -91,6 +144,7 @@ function askPassword() {
   const d = $id('auth');
   const input = d.querySelector('input');
   input.value = '';
+  $id('auth-label').textContent = `Officer password for ${pm().Persona}`;
   d.returnValue = '';
   d.showModal();
   return new Promise(resolve => { d.onclose = () => resolve(d.returnValue === 'ok' ? input.value : null); });
@@ -115,28 +169,179 @@ async function confirmPm() {
 // ---------- setup ----------
 
 const setupForm = $id('setup-form');
+let setupDirty = false; // edited since Setup opened or was saved
+setupForm.oninput = () => { setupDirty = true; msg('setup-msg'); };
 
 async function openSetup() {
   show('setup');
+  setupDirty = false;
+  // Maintenance and Kiosk need a saved setup.
+  for (const b of document.querySelectorAll('#setup .screens button:not([aria-current])')) b.disabled = !settings();
   const s = settings() || { mode: 'park', parkId: pm().ParkId, date: today(), credits: 1 };
   setupForm.mode.value = s.mode;
-  setupForm.parkId.value = s.parkId || pm().ParkId;
   setupForm.date.value = s.date || today();
+  setupForm.addDate.value = today();
   setupForm.credits.value = s.credits || 1;
+  setupForm.deviceName.value = localStorage.getItem('casia.deviceName') || '';
+  setupForm.waiverBypass.checked = !!s.waiverBypass;
   document.body.className = 'mode-' + s.mode;
-  msg('setup-msg', 'Loading kingdom events…');
+  msg('setup-msg', 'Loading kingdom parks and events…');
   try {
-    const data = await jsork.kingdom.getEvents(pm().KingdomId);
-    const events = (data.Result || []).slice().sort((a, b) => a.Name.localeCompare(b.Name));
-    setupForm.eventId.replaceChildren(el('option', '— choose —', { value: '' }),
-      ...events.map(ev => el('option', ev.Name, { value: ev.EventId })));
-    setupForm.eventId.value = s.eventId || '';
+    await loadParks(s.parkId || pm().ParkId, s.parkName);
+    await loadEvents(s.eventId, s.eventName);
     await loadOccurrences(setupForm.detailId, setupForm.eventId.value, s.detailId);
+    await loadCasiaEvents();
     msg('setup-msg');
   } catch (err) {
-    msg('setup-msg', 'Could not load events: ' + errText(err));
+    msg('setup-msg', 'Could not load parks/events: ' + errText(err));
   }
 }
+
+// Active parks in the officer's kingdom, by name; keeps a saved park that isn't in the list (closed, or another kingdom).
+async function loadParks(selectedId, selectedName) {
+  const parks = (await jsork.kingdom.getParks(pm().KingdomId))
+    .filter(p => p.Active === 'Active').sort((a, b) => a.Name.localeCompare(b.Name));
+  const opts = parks.map(p => el('option', p.Name, { value: p.ParkId }));
+  if (selectedId && !parks.some(p => String(p.ParkId) === String(selectedId))) {
+    opts.unshift(el('option', selectedName || 'Park ' + selectedId, { value: selectedId }));
+  }
+  setupForm.parkId.replaceChildren(el('option', '— choose —', { value: '' }), ...opts);
+  setupForm.parkId.value = selectedId || '';
+  // New events are run by the kingdom or by one of these parks; default to the park above.
+  setupForm.newHost.replaceChildren(el('option', 'The kingdom', { value: '0' }), ...opts.map(o => o.cloneNode(true)));
+  setupForm.newHost.value = selectedId || '0';
+}
+
+// The kingdom's events by name; keeps the selected one even if ORK's list doesn't show it yet (just created).
+async function loadEvents(selectedId, selectedName) {
+  const data = await jsork.kingdom.getEvents(pm().KingdomId);
+  const events = (data.Result || []).slice().sort((a, b) => a.Name.localeCompare(b.Name));
+  const opts = events.map(ev => el('option', ev.Name, { value: ev.EventId }));
+  if (selectedId && !events.some(ev => String(ev.EventId) === String(selectedId))) {
+    opts.unshift(el('option', selectedName || 'Event ' + selectedId, { value: selectedId }));
+  }
+  setupForm.eventId.replaceChildren(el('option', '— choose —', { value: '' }), ...opts);
+  setupForm.eventId.value = selectedId || '';
+}
+
+// ORK create calls return the new record's id in Detail.
+const newId = d => Number(d.Detail ?? (d.Status && d.Status.Detail)) || 0;
+const orkDateTime = v => v.replace('T', ' ') + ':00'; // datetime-local → ORK "YYYY-MM-DD HH:MM:SS"
+
+// Creates the event (run by the kingdom or the chosen park), then its one occurrence, and selects both. ORK checks the create grant.
+$id('btn-new-event').onclick = async () => {
+  const f = setupForm;
+  const name = f.newName.value.trim(), hostPark = Number(f.newHost.value), start = f.newStart.value, end = f.newEnd.value || start;
+  if (!name || !start) return msg('setup-msg', 'Give the new event a name and a start.');
+  if (end < start) return msg('setup-msg', 'The new event ends before it starts.');
+  const btn = $id('btn-new-event');
+  btn.disabled = true;
+  msg('setup-msg', 'Creating the event in the ORK…');
+  try {
+    const ev = await ork('Event/CreateEvent', { Token: jsork.TOKEN, KingdomId: pm().KingdomId, ParkId: hostPark, Name: name }, 'POST');
+    const eventId = ok(ev) && newId(ev);
+    if (!eventId) throw ev;
+    // Recorded before the occurrence, so an event left without dates can still be deleted here.
+    const recorded = await eventApi({ action: 'created', eventId }).then(() => true, () => false);
+    if (recorded) casiaEvents.add(eventId);
+    const det = await ork('Event/CreateEventDetails', { Token: jsork.TOKEN, EventId: eventId, Current: 1, AtParkId: hostPark,
+      EventStart: orkDateTime(start), EventEnd: orkDateTime(end), Description: '' }, 'POST');
+    if (!ok(det)) throw new Error(`event ${eventId} was created, but not its dates (${errText(det)}). Add them in the ORK.`);
+    addLog('event-created', null, `${name} (event ${eventId}, ${start.slice(0, 10)}${end.slice(0, 10) !== start.slice(0, 10) ? ' → ' + end.slice(0, 10) : ''})`);
+    await loadEvents(eventId, name);
+    await loadOccurrences(f.detailId, eventId, newId(det));
+    f.date.value = start.slice(0, 10);
+    f.newName.value = f.newStart.value = f.newEnd.value = '';
+    $id('new-event').open = false;
+    showDeleteEvent();
+    msg('setup-msg', `Created "${name}". Check the date and credits, then Save.` + (recorded ? '' : ' CASIA could not record it, so it can only be deleted in the ORK.'));
+  } catch (err) {
+    msg('setup-msg', 'Could not create the event: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
+// Adds a date to the chosen event (a weekly event's next night) with its latest occurrence's times and place, and
+// selects it. If the event already has that date, it just selects it. ORK checks the officer's create grant.
+$id('btn-add-date').onclick = async () => {
+  const f = setupForm, eventId = Number(f.eventId.value), date = f.addDate.value;
+  if (!eventId || !date) return msg('setup-msg', 'Choose an event and the date to add.');
+  const name = f.eventId.selectedOptions[0].textContent;
+  const btn = $id('btn-add-date');
+  btn.disabled = true;
+  msg('setup-msg', 'Adding the date in the ORK…');
+  try {
+    const details = await loadOccurrences(f.detailId, eventId); // fresh, newest first
+    const same = details.find(x => x.EventStart.slice(0, 10) === date);
+    let detailId = same && same.EventCalendarDetailId;
+    if (!same) {
+      const latest = details[0];
+      const det = await ork('Event/CreateEventDetails', { Token: jsork.TOKEN, EventId: eventId, Current: 1,
+        ...CasiaMatch.occurrenceOn(date, latest) }, 'POST');
+      detailId = ok(det) && newId(det);
+      if (!detailId) throw det;
+      addLog('event-date-added', null, `${name} (event ${eventId}, ${date})`);
+      await loadOccurrences(f.detailId, eventId);
+    }
+    f.detailId.value = detailId;
+    f.date.value = date;
+    setupDirty = true;
+    $id('add-date').open = false;
+    msg('setup-msg', (same ? `"${name}" already has ${date}, so it's selected.` : `Added ${date} to "${name}".`) + ' Check the credits, then Save.');
+  } catch (err) {
+    msg('setup-msg', 'Could not add the date: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
+// Enter in the new-event name creates the event instead of saving Setup.
+setupForm.newName.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $id('btn-new-event').click(); } };
+
+// ---------- deleting events this site created (event.php) ----------
+
+let casiaEvents = new Set();
+
+async function eventApi(body) {
+  const r = await fetch('event.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, ...body }) });
+  const d = await r.json().catch(() => ({ error: `event.php: HTTP ${r.status}` }));
+  if (d.error) throw new Error(d.error);
+  return d;
+}
+
+const showDeleteEvent = () => { $id('btn-del-event').hidden = !casiaEvents.has(Number(setupForm.eventId.value)); };
+
+// If this can't load, the button stays hidden; Setup still works without it.
+async function loadCasiaEvents() {
+  casiaEvents = await eventApi({ action: 'list' }).then(d => new Set(d.events), () => new Set());
+  showDeleteEvent();
+}
+
+$id('btn-del-event').onclick = async () => {
+  const eventId = Number(setupForm.eventId.value);
+  const name = setupForm.eventId.selectedOptions[0].textContent;
+  const btn = $id('btn-del-event');
+  btn.disabled = true;
+  msg('setup-msg', 'Checking the event for sign-ins…');
+  try {
+    const { warning } = await eventApi({ action: 'check', eventId });
+    if (warning) return msg('setup-msg', warning);
+    msg('setup-msg');
+    if (!confirm(`Delete "${name}" and its occurrence from the ORK? This can't be undone, and unsaved Setup changes will be lost.`)) return;
+    msg('setup-msg', 'Deleting the event…');
+    await eventApi({ action: 'delete', eventId });
+    addLog('event-deleted', null, `${name} (event ${eventId})`);
+    // A saved setup for this event would credit sign-ins to nothing.
+    const s = settings();
+    const wasSaved = s && Number(s.eventId) === eventId;
+    if (wasSaved) { localStorage.removeItem('casia.settings'); renderConfigLabel(); }
+    await openSetup();
+    msg('setup-msg', `Deleted "${name}".` + (wasSaved ? ' It was the saved setup, so choose a new one.' : ''));
+  } catch (err) {
+    msg('setup-msg', 'Could not delete the event: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 // Fills a <select> with an event's calendar occurrences, newest first.
 async function loadOccurrences(select, eventId, selectedId) {
@@ -150,8 +355,12 @@ async function loadOccurrences(select, eventId, selectedId) {
   return details;
 }
 
-for (const r of setupForm.mode) r.onchange = () => { document.body.className = 'mode-' + setupForm.mode.value; };
+for (const r of setupForm.mode) r.onchange = () => {
+  document.body.className = 'mode-' + setupForm.mode.value;
+  if (setupForm.mode.value === 'park') setupForm.date.value = today();
+};
 setupForm.eventId.onchange = async () => {
+  showDeleteEvent();
   const details = await loadOccurrences(setupForm.detailId, setupForm.eventId.value);
   if (details[0]) setupForm.date.value = details[0].EventStart.slice(0, 10);
 };
@@ -159,12 +368,17 @@ setupForm.detailId.onchange = () => {
   setupForm.date.value = setupForm.detailId.selectedOptions[0].textContent.slice(0, 10);
 };
 
+setupForm.waiverBypass.onchange = e => {
+  if (e.target.checked && !confirm('Are you sure? The kiosk will stop looking up Jotform waivers and will sign in players who have no ORK waiver flag (each one is noted in the log).')) e.target.checked = false;
+};
+
 setupForm.onsubmit = async e => {
   e.preventDefault();
   const f = setupForm;
   const mode = f.mode.value;
   if (mode === 'event' && !f.detailId.value) return msg('setup-msg', 'Choose an event and occurrence.');
-  if (mode === 'park' && !f.parkId.value) return msg('setup-msg', 'Enter the park ID.');
+  if (mode === 'park' && !f.parkId.value) return msg('setup-msg', 'Choose the park.');
+  localStorage.setItem('casia.deviceName', f.deviceName.value.trim());
   saveSettings({
     mode,
     parkId: Number(f.parkId.value),
@@ -174,9 +388,13 @@ setupForm.onsubmit = async e => {
     detailId: Number(f.detailId.value) || null,
     date: f.date.value,
     credits: Number(f.credits.value),
+    waiverBypass: f.waiverBypass.checked,
   });
-  addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}`);
-  startKiosk();
+  setupDirty = false;
+  addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}` +
+    (f.waiverBypass.checked ? '; Jotform waiver check bypassed' : ''));
+  renderConfigLabel();
+  msg('setup-msg', 'Saved.');
 };
 
 // ---------- kiosk ----------
@@ -190,6 +408,16 @@ function startKiosk() {
   resetKiosk();
 }
 
+// After login or a reopened tab: a park day saved on an earlier day would credit that old date, so move it to today and confirm in Setup.
+function resume() {
+  const s = settings();
+  if (s && s.mode === 'park' && s.date !== today()) {
+    saveSettings({ ...s, date: today() });
+    return openSetup();
+  }
+  s ? startKiosk() : openSetup();
+}
+
 function resetKiosk() {
   clearTimeout(resetTimer);
   current = null;
@@ -201,11 +429,12 @@ function resetKiosk() {
   $id('search-form').term.focus();
 }
 
-function done(text, sub = '') {
+function done(text, sub = '', ms = RESET_MS) {
   $id('done-text').textContent = text;
   $id('done-sub').textContent = sub;
+  $id('done-ok').hidden = ms < NOTE_MS;
   kioskStep('k-done');
-  resetTimer = setTimeout(resetKiosk, RESET_MS);
+  resetTimer = setTimeout(resetKiosk, ms);
 }
 
 // Wraps a kiosk action so any failure shows on screen instead of silently stalling.
@@ -217,24 +446,44 @@ for (const b of document.querySelectorAll('#kiosk .cancel')) b.onclick = resetKi
 
 $id('search-form').onsubmit = guard(async e => {
   e.preventDefault();
+  clearTimeout(searchTimer);
   const term = e.target.term.value.trim();
   msg('kiosk-msg', 'Searching…');
   const results = await jsork.searchservice.searchPlayer(term);
+  if (e.target.term.value.trim() !== term) return; // a newer search is on its way
+  // Only on Enter/Search (type-ahead has no submitter), so "Kis" can't grab that player while someone types "Kismit".
+  const exact = e.submitter && CasiaMatch.exactPlayer(results, term);
+  if (exact) return pick(exact.MundaneId);
   msg('kiosk-msg', results.length ? '' : 'No one found. Try another spelling, or tap "I\'m new".');
-  $id('results').replaceChildren(...results.map(r => {
-    const b = el('button', r.Persona || r.UserName);
-    b.append(el('small', `${r.ParkName || ''} · ${r.KAbbr || ''}`));
-    b.onclick = guard(() => pick(r.MundaneId));
-    return el('li', null).appendChild(b).parentNode;
-  }));
+  $id('results').replaceChildren(...results.map(r => playerChoice(r, guard(() => pick(r.MundaneId)))));
 });
 
-async function pick(mundaneId, isNew = false) {
+// Big tap targets for the search results and class lists (kiosk and self sign-in).
+function choice(text, small, onclick) {
+  const b = el('button', text);
+  b.append(el('small', small));
+  b.onclick = onclick;
+  return el('li', null).appendChild(b).parentNode;
+}
+const playerChoice = (r, onclick) => choice(r.Persona || r.UserName, `${r.ParkName || ''} · ${r.KAbbr || ''}`, onclick);
+const classChoice = (c, onclick) => choice(c.ClassName, `Level ${jsork._priv.levelForCredits(c.total)} · ${c.total} credits`, onclick);
+
+// Type-ahead: search a moment after the player stops typing.
+let searchTimer;
+$id('search-form').term.oninput = () => {
+  clearTimeout(searchTimer);
+  if ($id('search-form').term.value.trim().length >= 3) searchTimer = setTimeout(() => $id('search-form').requestSubmit(), 400);
+};
+
+const isSuspended = p => Number(p.Suspended) === 1;
+
+async function pick(mundaneId, newNote = '') {
   msg('kiosk-msg', 'Checking…');
-  const p = current = { ...(await jsork.player.getInfo(mundaneId)), isNew };
-  if (Number(p.Suspended) === 1) return done(`${p.Persona}, please see an officer.`, 'Your ORK record is suspended.');
+  const p = current = { ...(await jsork.player.getInfo(mundaneId)), newNote };
+  if (isSuspended(p)) return done(`${p.Persona} is marked as suspended in the ORK.`, 'Please contact an officer.', READ_MS);
   if (await alreadySignedIn(p)) return done(`${p.Persona}, you're already signed in.`);
-  if (Number(p.Waivered) === 1) return showClasses(p);
+  // With the Jotform bypass on, unwaivered players sign in anyway; submit() notes it in the log.
+  if (Number(p.Waivered) === 1 || settings().waiverBypass) return showClasses(p);
   return checkWaiver(p, false);
 }
 
@@ -250,7 +499,7 @@ async function alreadySignedIn(p) {
 
 // Asks waiver.php, which holds the Jotform key server-side, whether the player has a Polaris waiver.
 async function findWaiver(p) {
-  const r = await fetch('waiver.php', { method: 'POST', body: JSON.stringify({ token: jsork.TOKEN, persona: p.Persona, given: p.GivenName, surname: p.Surname }) });
+  const r = await fetch('waiver.php', { method: 'POST', body: JSON.stringify({ token: jsork.TOKEN, mundaneId: p.MundaneId, persona: p.Persona, given: p.GivenName, surname: p.Surname }) });
   const d = await r.json().catch(() => ({ error: `waiver.php: HTTP ${r.status}` }));
   if (d.error) throw new Error(d.error);
   return d.found ? d : null;
@@ -262,6 +511,9 @@ async function checkWaiver(p, afterForm) {
   const found = await findWaiver(p);
   if (!found) {
     for (const w of document.querySelectorAll('#k-waiver .who')) w.textContent = p.Persona;
+    // The names waiver.php matches on (waiver_match.php), so the player types what will be found.
+    $id('w-printed').textContent = [p.GivenName, p.Surname].map(s => (s || '').trim()).filter(Boolean).join(' ') || 'your first and last name';
+    $id('w-persona').textContent = (p.Persona || '').trim() || 'NONE';
     if (!$id('waiver-frame').getAttribute('src')) $id('waiver-frame').src = WAIVER_URL;
     kioskStep('k-waiver');
     if (afterForm) msg('kiosk-msg', 'We can\'t see your waiver yet. Make sure you pressed Submit on the form, wait a few seconds, and try again.');
@@ -279,17 +531,27 @@ async function checkWaiver(p, afterForm) {
 
 $id('btn-waiver-done').onclick = guard(() => checkWaiver(current, true));
 
-async function showClasses(p) {
-  const d = await ork('Player/GetPlayerClasses', { MundaneId: p.MundaneId });
-  const classes = (Array.isArray(d.Classes) ? d.Classes : Object.values(d.Classes || {}))
+const playerClasses = async mundaneId => {
+  const d = await ork('Player/GetPlayerClasses', { MundaneId: mundaneId });
+  return (Array.isArray(d.Classes) ? d.Classes : Object.values(d.Classes || {}))
     .map(c => ({ ...c, total: (Number(c.Credits) || 0) + (Number(c.Reconciled) || 0) }));
+};
+
+// Adds one attendance row for the current setup (park day or event occurrence). Not jsork's, which can't send ReactivateInactive:
+// ORK then marks an Inactive player Active once the attendance is saved. Only for the officer's own kingdom, like the waiver flag.
+async function addAttendance(p, classId, credits, s = settings()) {
+  const event = s.mode === 'event';
+  const d = await ork('Attendance/AddAttendance', { Token: jsork.TOKEN, MundaneId: p.MundaneId, Persona: p.Persona, ClassId: classId,
+    Credits: credits, Date: s.date, Flavor: '', Note: null, ParkId: event ? 0 : s.parkId, EventCalendarDetailId: event ? s.detailId : 0,
+    ReactivateInactive: CasiaMatch.sameKingdom(p, pm().KingdomId) ? 1 : 0 });
+  if (!ok(d)) throw d;
+  if (Number(d.Reactivated) === 1) addLog('reactivated', p, 'Inactive to Active on sign-in');
+}
+
+async function showClasses(p) {
+  const classes = await playerClasses(p.MundaneId);
   for (const w of document.querySelectorAll('#k-class .who')) w.textContent = p.Persona;
-  $id('classes').replaceChildren(...classes.map(c => {
-    const b = el('button', c.ClassName);
-    b.append(el('small', `Level ${jsork._priv.levelForCredits(c.total)} · ${c.total} credits`));
-    b.onclick = guard(() => submit(p, c));
-    return el('li', null).appendChild(b).parentNode;
-  }));
+  $id('classes').replaceChildren(...classes.map(c => classChoice(c, guard(() => submit(p, c)))));
   kioskStep('k-class');
 }
 
@@ -297,38 +559,66 @@ async function submit(p, c) {
   const s = settings();
   for (const b of $id('classes').querySelectorAll('button')) b.disabled = true;
   msg('kiosk-msg', 'Signing you in…');
-  if (s.mode === 'event') await jsork.event.addAttendance(p.MundaneId, p.Persona, c.ClassId, s.credits, s.date, '', s.detailId);
-  else await jsork.addParkAttendance(p.MundaneId, p.Persona, c.ClassId, s.date, s.credits, '', s.parkId, 0);
-  addLog('sign-in', p, `${c.ClassName} +${s.credits}`);
+  await addAttendance(p, c.ClassId, s.credits, s);
+  addLog('sign-in', p, `${c.ClassName} +${s.credits}` +
+    (s.waiverBypass && Number(p.Waivered) !== 1 ? '; Needs waiver flag in the ORK or a Waiver signed' : ''));
   const before = jsork._priv.levelForCredits(c.total);
   const after = jsork._priv.levelForCredits(c.total + s.credits);
+  const near = CasiaMatch.nearLevelText(c.total + s.credits);
   done(`Welcome, ${p.Persona}!`,
     (after > before ? `Level up! You're now a level ${after} ${c.ClassName}. ` : `${c.ClassName} · ${c.total + s.credits} credits. `) +
-    (p.isNew ? `Set your ORK password with "Forgot password" at ork.amtgard.com using ${p.Email || 'your email'}.` : ''));
+    (near ? near + ' ' : '') +
+    (p.newNote || ''),
+    p.newNote ? NOTE_MS : RESET_MS);
 }
 
 // ---------- new player ----------
 
-$id('btn-new').onclick = () => kioskStep('k-new');
+$id('btn-new').onclick = () => {
+  const w = $id('new-waivered');
+  w.hidden = w.disabled = !settings().waiverBypass;
+  kioskStep('k-new');
+};
 
 $id('new-form').onsubmit = guard(async e => {
   e.preventDefault();
   const f = e.target;
   f.querySelector('button').disabled = true;
   try {
-    msg('kiosk-msg', 'Creating your ORK account…');
     // Always created in the PM's own park, so the new player is in the PM's kingdom.
-    const res = await jsork.park.createPlayer(pm().ParkId, f.userName.value.trim(), f.given.value.trim(), f.surname.value.trim(),
-      f.persona.value.trim(), f.email.value.trim(), false);
+    // Waivered only from the bypass's Yes (signed outside Jotform); otherwise the Jotform check sets it.
+    const waivered = settings().waiverBypass && f.waivered.value === '1';
+    const userName = f.userName.value.trim(), email = f.email.value.trim();
+    // The ORK doesn't reject a taken username; it quietly adds a random suffix. Search misses personaless accounts.
+    const taken = await new Promise((resolve, reject) => {
+      $.post(ORK + '?', { call: 'SearchService/Player', type: 'USER', search: userName, limit: '2000', Token: jsork.TOKEN }, null, 'json')
+        .done(d => ok(d) ? resolve((d.Result || []).some(x => String(x.UserName).toLowerCase() === userName.toLowerCase())) : reject(d))
+        .fail((x, status) => reject(new Error(`Username check: ${status}`)));
+    });
+    if (taken) { f.userName.focus(); return msg('kiosk-msg', `The ORK username "${userName}" is already taken. Please choose another.`); }
+    msg('kiosk-msg', 'Creating your ORK account…');
+    // No email means no reset email, so the player gets a random password shown on screen.
+    const password = email ? '' : newPassword();
+    const res = await ork('Player/CreatePlayer', { Token: jsork.TOKEN, ParkId: pm().ParkId, UserName: userName,
+      GivenName: f.given.value.trim(), Surname: f.surname.value.trim(), Persona: f.persona.value.trim(), Email: email,
+      Waivered: waivered ? 1 : 0, IsActive: 1, ...(email ? {} : { Password: password }) }, 'POST');
     if (!ok(res)) throw res;
     let id = Number(res.Detail);
     if (!id) {
       const found = await jsork.searchservice.searchPlayer(f.persona.value.trim());
-      id = (found.find(x => x.UserName === f.userName.value.trim()) || {}).MundaneId;
+      id = (found.find(x => x.UserName === userName) || {}).MundaneId;
     }
     if (!id) throw new Error('account created but not found yet — search for your name');
-    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, f.email.value.trim());
-    await pick(id, true);
+    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, email + (waivered ? '; Waivered (signed externally)' : ''));
+    let note = `Your ORK username is ${userName} and your password is ${password}. Write it down, then change it at ork.amtgard.com.`;
+    if (email) {
+      // ORK emails a 24-hour temporary password and a login link. It fails if the ORK's outbound mail is off.
+      const reset = await ork('Authorization/ResetPassword', { UserName: userName, Email: email }, 'POST').catch(e => e);
+      addLog('password-email', { MundaneId: id, Persona: f.persona.value.trim() }, ok(reset) ? email : 'Failed: ' + errText(reset));
+      note = ok(reset) ? `Check ${email} for your ORK login (username ${userName}). It expires in 24 hours.`
+        : `We couldn't email your ORK login. Use "Forgot password" at ork.amtgard.com with username ${userName} and ${email}.`;
+    }
+    await pick(id, note);
   } finally {
     f.querySelector('button').disabled = false;
   }
@@ -336,9 +626,17 @@ $id('new-form').onsubmit = guard(async e => {
 
 // ---------- maintenance ----------
 
-$id('btn-maint').onclick = async () => { if (await confirmPm()) openMaint(); };
-$id('btn-setup').onclick = openSetup;
-$id('btn-kiosk').onclick = startKiosk;
+// CASIA title on the kiosk is the password-locked way into Maintenance; elsewhere it only opens the About menu.
+document.querySelector('.menu h1 button').onclick = async () => {
+  if (!$id('kiosk').hidden && await confirmPm()) openMaint();
+};
+// Setup / Maintenance / Kiosk tabs shown on both officer screens.
+const screens = { setup: openSetup, maint: openMaint, kiosk: startKiosk };
+for (const b of document.querySelectorAll('.screens button[data-screen]')) b.onclick = () => {
+  if (b.hasAttribute('aria-current')) return; // already here; a reload would drop unsaved edits
+  if (!$id('setup').hidden && setupDirty && !confirm('Discard unsaved setup changes?')) return;
+  screens[b.dataset.screen]();
+};
 $id('btn-logout').onclick = () => { localStorage.removeItem('casia.pm'); jsork.logout(); $id('config-label').textContent = ''; show('login'); };
 
 async function openMaint() {
@@ -348,36 +646,590 @@ async function openMaint() {
   $id('m-date').value = s.date;
   if (s.mode === 'event') await loadOccurrences($id('m-detail'), s.eventId, s.detailId);
   renderLog();
+  flushLog();
+  renderServerLog();
+  renderLinks();
+  await loadAwardCtx();
+  showPanel('p-credits');
   await renderHistory();
 }
 
 $id('m-detail').onchange = () => renderHistory();
 $id('m-date').onchange = () => renderHistory();
 
+let classList = [];       // { ClassId, ClassName }, the same for every player
+let historyRows = [];      // attendance rows loaded in Maintenance
+const picked = new Set();   // AttendanceIds ticked for a multi-row update/remove
+let sortKey = 'Persona', sortDir = 1;
+
+// SetAttendance overwrites MundaneId, ClassId, Date and Credits together, so always send the row's current values.
+async function setAttendance(a, changes) {
+  const d = await ork('Attendance/SetAttendance', { Token: jsork.TOKEN, AttendanceId: a.AttendanceId, MundaneId: a.MundaneId,
+    ClassId: a.ClassId, Date: a.Date, Credits: a.Credits, ...changes });
+  if (!ok(d)) throw d;
+}
+
+const allClasses = async () => classList.length ? classList
+  : (classList = (await playerClasses(pm().MundaneId)).map(c => ({ ClassId: c.ClassId, ClassName: c.ClassName })));
+
+// Runs a maintenance change, then reloads the history and log; failures show in the message line.
+async function maintAction(label, fn) {
+  try { await fn(); } catch (err) { msg('maint-msg', label + ' failed: ' + errText(err)); return; }
+  renderLog();
+  await renderHistory();
+}
+
+// The occurrence/date picked above the history table, falling back to the current setup.
+const viewDetail = (s = settings()) => Number($id('m-detail').value) || s.detailId;
+const viewDate = (s = settings()) => $id('m-date').value || s.date;
+// The setup Bulk add credits: the current one, moved to the date/occurrence picked above the history table.
+const viewSetup = (s = settings()) => ({ ...s, detailId: viewDetail(s),
+  date: s.mode === 'event' ? ($id('m-detail').selectedOptions[0]?.textContent.slice(0, 10) || s.date) : viewDate(s) });
+
 async function renderHistory() {
   const s = settings();
-  $id('m-rows').replaceChildren();
+  historyRows = [];
+  picked.clear();
+  drawHistory();
+  renderBulk(); // its Date column follows the picked date
   try {
-    const rows = await attendanceRows(s, Number($id('m-detail').value) || s.detailId, $id('m-date').value || s.date);
-    $id('m-rows').replaceChildren(...rows.map(a => {
-      const tr = el('tr');
-      for (const v of [a.Persona, a.ClassName, a.Credits, a.Date, a.EnteredBy || a.EnteredById || '']) tr.append(el('td', v));
-      const rm = el('button', 'Remove');
-      rm.onclick = async () => {
-        if (!confirm(`Remove ${a.Persona} (${a.ClassName}, ${a.Credits}) from ORK attendance?`)) return;
-        try {
-          await jsork.removeParkAttendance(a.AttendanceId);
-          addLog('attendance-removed', a, `${a.AttendanceId} ${a.ClassName} ${a.Credits} ${a.Date}`);
-          renderLog();
-          await renderHistory();
-        } catch (err) { msg('maint-msg', 'Remove failed: ' + errText(err)); }
-      };
-      tr.append(el('td').appendChild(rm).parentNode);
-      return tr;
-    }));
-    msg('maint-msg', rows.length ? '' : 'No attendance recorded.');
+    historyRows = await attendanceRows(s, viewDetail(s), viewDate(s));
+    drawHistory();
+    msg('maint-msg', historyRows.length ? '' : 'No attendance recorded.');
   } catch (err) { msg('maint-msg', 'Could not load attendance: ' + errText(err)); }
 }
+
+const enteredBy = a => a.EnteredBy || a.EnteredById || '';
+// The player's home kingdom: the park report calls it FromKingdomName, the event report KingdomName.
+const kingdom = a => a.FromKingdomName || a.KingdomName || '';
+
+// Rows matching the filter box, in the clicked header's order.
+function shownRows() {
+  const f = $id('m-filter').value.trim().toLowerCase();
+  const val = a => sortKey === 'EnteredBy' ? enteredBy(a) : sortKey === 'Kingdom' ? kingdom(a) : a[sortKey];
+  return historyRows
+    .filter(a => !f || [a.Persona, kingdom(a), a.ClassName, enteredBy(a)].some(v => String(v).toLowerCase().includes(f)))
+    .sort((x, y) => sortDir * (sortKey === 'Credits' ? x.Credits - y.Credits : String(val(x)).localeCompare(String(val(y)))));
+}
+
+function drawHistory() {
+  for (const th of document.querySelectorAll('th[data-sort]')) {
+    th.ariaSort = th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none';
+  }
+  // Only the visible tab is drawn, so 100+ award rows aren't built while on Credits.
+  if ($id('p-awards').hidden) $id('m-rows').replaceChildren(...shownRows().map(historyRow));
+  else $id('aw-rows').replaceChildren(...(awardCtx ? shownRows().map(awardRow) : []));
+  renderPicked();
+}
+
+for (const th of document.querySelectorAll('th[data-sort]')) {
+  th.onclick = () => { sortDir = sortKey === th.dataset.sort ? -sortDir : 1; sortKey = th.dataset.sort; drawHistory(); };
+}
+$id('m-filter').oninput = drawHistory;
+
+// Persona box with type-ahead from ORK search. .player is the chosen player (or the starting one); null until a suggestion is picked.
+let pickerCount = 0;
+function playerPicker(start = null) {
+  const label = r => `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}`.trim();
+  const list = el('datalist', null, { id: 'picker-' + ++pickerCount });
+  const input = el('input', null, { type: 'search', value: start ? start.Persona : '', placeholder: 'Type a persona…', autocomplete: 'off' });
+  input.setAttribute('list', list.id);
+  input.player = start;
+  let found = [], timer;
+  input.oninput = () => {
+    const hit = found.find(r => label(r) === input.value);
+    if (hit) { input.player = hit; input.value = hit.Persona; return; }
+    input.player = null;
+    clearTimeout(timer);
+    const term = input.value.trim();
+    if (term.length < 2) return;
+    timer = setTimeout(async () => {
+      const results = await jsork.searchservice.searchPlayer(term).catch(() => []);
+      if (input.value.trim() !== term) return; // typing moved on
+      found = results;
+      list.replaceChildren(...results.slice(0, 25).map(r => el('option', null, { value: label(r) })));
+    }, 300);
+  };
+  const wrap = el('span', null, { className: 'picker' });
+  wrap.append(input, list);
+  Object.defineProperty(wrap, 'player', { get: () => input.player });  return wrap;
+}
+
+// ---------- awards ----------
+
+// Loaded each time Maintenance opens: the officer's grants, the parks each kingdom grant covers, and the kingdom's awards.
+let awardCtx = null;
+const playerAwards = new Map(); // MundaneId → promise of their ORK awards (or null): next levels, Master titles, duplicates
+
+async function loadAwardCtx() {
+  try {
+    const auths = Object.values((await ork('Authorization/GetAuthorizations', { MundaneId: pm().MundaneId })).Authorizations || {});
+    const kingdomParks = {};
+    for (const k of auths.filter(a => a.Type === 'Kingdom')) {
+      kingdomParks[k.Id] = (await jsork.kingdom.getParks(k.Id)).map(p => p.ParkId);
+    }
+    const d = await ork('Kingdom/GetAwardList', { KingdomId: pm().KingdomId, OfficerRole: 'Awards' });
+    const awards = Object.values(d.Awards || {}).sort((x, y) => x.KingdomAwardName.localeCompare(y.KingdomAwardName));
+    // Awards are given by an officer: the kingdom's, plus the park's (the setup park, or the officer's own park at events).
+    const s = settings();
+    const [ko, po] = await Promise.all([
+      ork('Kingdom/GetOfficers', { Token: jsork.TOKEN, KingdomId: pm().KingdomId }),
+      ork('Park/GetOfficers', { Token: jsork.TOKEN, ParkId: s.mode === 'park' ? s.parkId : pm().ParkId }),
+    ]);
+    // Role is the ORK grant (create/null); OfficerRole is the office. Champion/GMR have no grant, so tag the level here.
+    const officers = [...(ko.Officers || []).map(o => ({ ...o, level: 'Kingdom' })), ...(po.Officers || []).map(o => ({ ...o, level: 'Park' }))]
+      .filter(o => Number(o.MundaneId) > 0);
+    awardCtx = { auths, kingdomParks, awards, officers };
+    awardSelects = null;
+    fillGivenBy();
+  } catch (err) {
+    awardCtx = null;
+    msg('maint-msg', 'Could not load awards: ' + errText(err));
+  }
+  playerAwards.clear();
+}
+
+function historyRow(a) {
+  const tr = el('tr');
+  const tick = el('input', null, { type: 'checkbox', checked: picked.has(a.AttendanceId), title: 'Select' });
+  tick.onchange = () => { tick.checked ? picked.add(a.AttendanceId) : picked.delete(a.AttendanceId); renderPicked(); };
+  tr.append(el('td').appendChild(tick).parentNode);
+  for (const v of [a.Persona, kingdom(a), a.ClassName, a.Credits, a.Date, enteredBy(a)]) tr.append(el('td', v));
+  const edit = el('button', 'Edit');
+  edit.onclick = () => editRow(tr, a);
+  const rm = el('button', 'Remove', { className: 'secondary' });
+  rm.onclick = () => {
+    if (!confirm(`Remove ${a.Persona} (${a.ClassName}, ${a.Credits}) from ORK attendance?`)) return;
+    maintAction('Remove', async () => {
+      await jsork.removeParkAttendance(a.AttendanceId);
+      addLog('attendance-removed', a, `${a.AttendanceId} ${a.ClassName} ${a.Credits} ${a.Date}`);
+    });
+  };
+  tr.append(el('td').appendChild(edit).parentNode, el('td').appendChild(rm).parentNode);
+  return tr;
+}
+
+// Swaps a history row for inputs; searching the persona box lets a wrong player be swapped for the right one.
+async function editRow(tr, a) {
+  const classes = await allClasses().catch(err => { msg('maint-msg', 'Could not load classes: ' + errText(err)); return null; });
+  if (!classes) return;
+  const who = playerPicker({ MundaneId: a.MundaneId, Persona: a.Persona });
+  const cls = el('select');
+  cls.append(...classes.map(c => el('option', c.ClassName, { value: String(c.ClassId) })));
+  cls.value = String(a.ClassId);
+  const cr = el('input', null, { type: 'number', min: 1, max: 10, value: a.Credits });
+  const date = el('input', null, { type: 'date', value: a.Date });
+  const save = el('button', 'Save');
+  save.onclick = () => {
+    if (!who.player) return msg('maint-msg', 'Pick the player from the suggestions under the persona box.');
+    if (!cls.value || !(Number(cr.value) > 0) || !date.value) return msg('maint-msg', 'Each field needs a value.');
+    const c = { MundaneId: Number(who.player.MundaneId), ClassId: Number(cls.value), Credits: Number(cr.value), Date: date.value };
+    const persona = who.player.Persona;
+    const what = `${persona}, ${cls.selectedOptions[0].textContent}, ${c.Credits}, ${c.Date}`;
+    maintAction('Edit', async () => {
+      try {
+        await setAttendance(a, c);
+      } catch (err) {
+        if (!(await readdDeleted(a, c, persona, what))) throw err;
+        return;
+      }
+      addLog('attendance-edited', a, `${a.AttendanceId} → ${what}`);
+    });
+  };
+  const cancel = el('button', 'Cancel', { className: 'secondary' });
+  cancel.onclick = () => tr.replaceWith(historyRow(a));
+  tr.replaceChildren(el('td'), el('td').appendChild(who).parentNode, el('td', kingdom(a)), ...[cls, cr, date].map(x => el('td').appendChild(x).parentNode), el('td'),
+    el('td').appendChild(save).parentNode, el('td').appendChild(cancel).parentNode);
+}
+
+// After a failed edit: if ORK no longer has the record (deleted elsewhere), offer to add it again as a new record.
+// Returns false when the record still exists, so the caller reports the original error.
+async function readdDeleted(a, c, persona, what) {
+  const s = settings();
+  const rows = await attendanceRows(s, viewDetail(s), viewDate(s));
+  if (rows.some(x => String(x.AttendanceId) === String(a.AttendanceId))) return false;
+  const target = s.mode === 'event' || c.Date === viewDate(s) ? rows : await attendanceRows(s, viewDetail(s), c.Date);
+  if (target.some(x => Number(x.MundaneId) === c.MundaneId)) throw new Error(`this record was deleted in ORK, and ${persona} already has attendance there.`);
+  if (!confirm(`This attendance record was deleted in ORK.\n\nAdd it again as a NEW record?\n\n${what}`)) throw new Error('this record was deleted in ORK; it was not added again.');
+  await addAttendance({ MundaneId: c.MundaneId, Persona: persona }, c.ClassId, c.Credits, { ...s, date: c.Date, detailId: viewDetail(s) });
+  addLog('attendance-readded', { MundaneId: c.MundaneId, Persona: persona }, `was ${a.AttendanceId} → ${what}`);
+  return true;
+}
+
+function renderPicked() {
+  const shown = shownRows();
+  $id('m-selected').hidden = !picked.size;
+  $id('m-count').textContent = `${picked.size} selected`;
+  $id('m-all').checked = shown.length > 0 && shown.every(a => picked.has(a.AttendanceId));
+}
+
+// Select all = every row the filter shows.
+$id('m-all').onchange = () => {
+  picked.clear();
+  if ($id('m-all').checked) for (const a of shownRows()) picked.add(a.AttendanceId);
+  for (const t of $id('m-rows').querySelectorAll('input[type=checkbox]')) t.checked = $id('m-all').checked;
+  renderPicked();
+};
+
+const pickedRows = () => historyRows.filter(a => picked.has(a.AttendanceId));
+
+// Applies one change to each picked row; reports every failure instead of stopping at the first.
+async function eachPicked(rows, fn) {
+  const failed = [];
+  for (const a of rows) {
+    try { await fn(a); } catch (err) { failed.push(`${a.Persona}: ${errText(err)}`); }
+  }
+  if (failed.length) throw new Error(`${failed.length} of ${rows.length}: ${failed.join('; ')}`);
+}
+
+$id('btn-m-update').onclick = () => {
+  const credits = Number($id('m-credits').value) || null;
+  const date = $id('m-newdate').value || null;
+  if (!credits && !date) return msg('maint-msg', 'Enter new credits and/or a new date for the selected rows.');
+  const rows = pickedRows();
+  const what = [credits && `credits to ${credits}`, date && `date to ${date}`].filter(Boolean).join(' and ');
+  if (!confirm(`WARNING: this changes ${rows.length} ORK attendance record${rows.length > 1 ? 's' : ''}: ${what}.\n\n` +
+    `${rows.map(a => a.Persona).join(', ')}\n\nThere is no undo. Continue?`)) return;
+  maintAction('Update', () => eachPicked(rows, async a => {
+    await setAttendance(a, { ...(credits && { Credits: credits }), ...(date && { Date: date }) });
+    addLog('attendance-edited', a, `${a.AttendanceId} ${what}`);
+  }));
+};
+
+$id('btn-m-remove').onclick = () => {
+  const rows = pickedRows();
+  if (!confirm(`WARNING: remove ${rows.length} ORK attendance record${rows.length > 1 ? 's' : ''}?\n\n` +
+    `${rows.map(a => a.Persona).join(', ')}\n\nThere is no undo. Continue?`)) return;
+  maintAction('Remove', () => eachPicked(rows, async a => {
+    await jsork.removeParkAttendance(a.AttendanceId);
+    addLog('attendance-removed', a, `${a.AttendanceId} ${a.ClassName} ${a.Credits} ${a.Date}`);
+  }));
+};
+
+// ---------- awards panel ----------
+
+// One giver for the whole court, chosen from the kingdom and park officers; the last choice is remembered.
+function fillGivenBy() {
+  const saved = JSON.parse(localStorage.getItem('casia.givenBy') || 'null');
+  $id('aw-givenby').replaceChildren(el('option', '— officer —', { value: '' }), ...awardCtx.officers.map(o =>
+    el('option', `${o.level} ${o.OfficerRole} · ${o.Persona}`, { value: String(o.MundaneId) })));
+  if (saved && awardCtx.officers.some(o => String(o.MundaneId) === String(saved.MundaneId))) $id('aw-givenby').value = String(saved.MundaneId);
+}
+const givenBy = () => (awardCtx ? awardCtx.officers : []).find(o => String(o.MundaneId) === $id('aw-givenby').value) || null;
+
+// The player's home park: the park report calls it FromParkId; the event report's ParkId is the player's park.
+const homePark = a => 'FromParkId' in a ? a.FromParkId : a.ParkId;
+
+let awardSelects = null; // the Award and Title lists, built once per Maintenance visit and cloned per row
+
+function buildAwardSelects() {
+  const list = awardCtx.awards.filter(w => !CasiaMatch.isCustomAward(w)); // custom names are entered in the ORK
+  const option = w => el('option', w.KingdomAwardName, { value: String(w.KingdomAwardId) });
+  const award = el('select', null, { title: 'Award' });
+  award.append(el('option', '— award —', { value: '' }), ...list.filter(w => !CasiaMatch.titleGroup(w)).map(option));
+  const title = el('select', null, { title: 'Title' });
+  title.append(el('option', '— title —', { value: '' }));
+  for (const label of CasiaMatch.TITLE_GROUPS) {
+    const titles = list.filter(w => CasiaMatch.titleGroup(w) === label);
+    if (titles.length) {
+      const group = el('optgroup', null, { label });
+      group.append(...titles.map(option));
+      title.append(group);
+    }
+  }
+  awardSelects = { award, title };
+}
+
+// A park day can list 100+ people, so read their awards a few at a time.
+const AWARD_READS_AT_ONCE = 6;
+let awardReads = 0;
+const awardReadQueue = [];
+function nextAwardRead() {
+  if (awardReads >= AWARD_READS_AT_ONCE || !awardReadQueue.length) return;
+  awardReads++;
+  awardReadQueue.shift()().finally(() => { awardReads--; nextAwardRead(); });
+  nextAwardRead();
+}
+// The player's ORK awards, or null if they couldn't be read (a failed read is retried next time).
+function heldAwards(id) {
+  if (!playerAwards.has(id)) {
+    playerAwards.set(id, new Promise((resolve, reject) => {
+      awardReadQueue.push(() => ork('Player/AwardsForPlayer', { MundaneId: id }).then(d => {
+        if (!ok(d)) throw d;
+        resolve(Object.values(d.Awards || {}));
+      }).catch(reject));
+      nextAwardRead();
+    }).catch(() => { playerAwards.delete(id); return null; }));
+  }
+  return playerAwards.get(id);
+}
+
+// One row per attendee: pick an award or a title and give it, as many as needed. Read-only for players this officer can't give awards to.
+function awardRow(a) {
+  const tr = el('tr');
+  tr.append(el('td', a.Persona), el('td', kingdom(a)));
+  if (!CasiaMatch.canAward(awardCtx.auths, homePark(a), awardCtx.kingdomParks)) {
+    tr.append(el('td', 'Awards are entered by their own park or kingdom.', { colSpan: 5, className: 'muted' }));
+    return tr;
+  }
+  if (!awardSelects) buildAwardSelects();
+  const award = el('select', null, { title: 'Award', disabled: true });
+  const title = el('select', null, { title: 'Title', disabled: true });
+  const rank = el('select', null, { title: 'Level (ladder awards)', disabled: true });
+  const note = el('input', null, { placeholder: 'Note', title: 'Note' });
+  const give = el('button', 'Give', { disabled: true });
+  const orkLink = el('a', 'ORK', { href: `https://ork.amtgard.com/orkui/index.php?Route=Player/profile/${encodeURIComponent(a.MundaneId)}`, target: '_blank', rel: 'noopener', title: `Open ${a.Persona} in the ORK` });
+  const status = el('small');
+  const given = el('small');
+  let held = null;
+  const chosen = () => awardCtx.awards.find(w => String(w.KingdomAwardId) === (award.value || title.value));
+
+  // Ladder awards offer the levels above the player's highest, with the next one selected.
+  const fillLevels = () => {
+    const w = chosen();
+    if (!w || !CasiaMatch.isLadder(w)) {
+      rank.replaceChildren(el('option', '—', { value: '' }));
+      rank.disabled = true;
+      return;
+    }
+    const levels = CasiaMatch.levelChoices(held || [], w);
+    rank.replaceChildren(...(held ? [] : [el('option', '— level —', { value: '' })]), ...levels.map(n => el('option', String(n), { value: String(n) })));
+    if (!levels.length) rank.append(el('option', 'at top level', { value: '' }));
+    rank.disabled = !levels.length;
+  };
+
+  // Refill the lists from what the player holds now. If that couldn't be read, offer everything rather than block the officer.
+  const refresh = async () => {
+    for (const x of [award, title, rank, give]) x.disabled = true;
+    status.textContent = 'Reading awards…';
+    held = await heldAwards(a.MundaneId);
+    for (const [sel, base] of [[award, awardSelects.award], [title, awardSelects.title]]) {
+      sel.replaceChildren(...Array.from(base.cloneNode(true).children));
+      if (held) for (const o of Array.from(sel.querySelectorAll('option'))) {
+        const w = o.value && awardCtx.awards.find(x => String(x.KingdomAwardId) === o.value);
+        if (w && !CasiaMatch.masterAllowed(held, w)) o.remove();
+      }
+      for (const g of Array.from(sel.querySelectorAll('optgroup'))) if (!g.children.length) g.remove();
+      sel.value = ''; // moved-in options can leave the last one selected, which would give the wrong award
+      sel.disabled = false;
+    }
+    fillLevels();
+    give.disabled = false;
+    status.textContent = held ? '' : 'Could not read their awards: levels and duplicates aren’t checked.';
+  };
+  award.onchange = () => { if (award.value) title.value = ''; fillLevels(); };
+  title.onchange = () => { if (title.value) award.value = ''; fillLevels(); };
+
+  give.onclick = async () => {
+    const w = chosen(), by = givenBy();
+    if (!w) return msg('aw-msg', `Choose an award or title for ${a.Persona}.`);
+    if (!by) return msg('aw-msg', 'Choose who gave the awards (Given by, above the list).');
+    if (CasiaMatch.isLadder(w) && !rank.value) {
+      return msg('aw-msg', rank.disabled ? `${a.Persona} is already at the top level of ${w.KingdomAwardName}.` : `Choose a level of ${w.KingdomAwardName} for ${a.Persona}.`);
+    }
+    give.disabled = true; // set before the read below, so a double tap can't give twice
+    // Read again: another row for this player may have given something since this row was filled.
+    const fresh = await heldAwards(a.MundaneId);
+    const dupe = fresh && CasiaMatch.duplicateOf(fresh, w, rank.value);
+    const what = `${w.KingdomAwardName}${rank.value ? ' ' + rank.value : ''}`;
+    if (dupe && !confirm(`${a.Persona} already has ${what}${dupe.Date ? `, given on ${dupe.Date}` : ''}.\n\nGive it again?`)) {
+      give.disabled = false;
+      return;
+    }
+    const s = settings();
+    try {
+      const d = await ork('Player/AddAward', {
+        Token: jsork.TOKEN, RecipientId: a.MundaneId, KingdomAwardId: w.KingdomAwardId, Rank: Number(rank.value) || 0,
+        Date: a.Date, GivenById: by.MundaneId, Note: note.value.trim(),
+        ParkId: s.mode === 'park' ? s.parkId : 0, EventId: s.mode === 'event' ? s.eventId : 0,
+      }, 'POST');
+      if (!ok(d)) throw d;
+      localStorage.setItem('casia.givenBy', JSON.stringify({ MundaneId: by.MundaneId, Persona: by.Persona }));
+      playerAwards.delete(a.MundaneId);
+      addLog('award-given', a, `${what} on ${a.Date}, given by ${by.Persona}`);
+      renderLog();
+      renderAwardLog();
+      given.textContent = `${given.textContent ? given.textContent + ', ' : '✓ '}${what}`;
+      award.value = title.value = note.value = '';
+      msg('aw-msg');
+      await refresh();
+    } catch (err) {
+      msg('aw-msg', `Award for ${a.Persona} failed: ${errText(err)}`);
+      give.disabled = false;
+    }
+  };
+  const cell = (x, label) => {
+    const td = el('td');
+    td.append(x);
+    td.setAttribute('data-label', label);
+    return td;
+  };
+  const last = el('td', null, { className: 'aw-actions' });
+  last.append(give, ' ', orkLink, given, status);
+  tr.append(cell(award, 'Award'), cell(title, 'Title'), cell(rank, 'Level'), cell(note, 'Note'), last);
+  refresh();
+  return tr;
+}
+
+function renderAwardLog() {
+  const log = JSON.parse(localStorage.getItem('casia.log') || '[]').filter(l => l.type === 'award-given').slice(0, 100);
+  $id('aw-log').replaceChildren(...log.map(l => {
+    const tr = el('tr');
+    for (const v of [l.at, l.persona || '', l.detail]) tr.append(el('td', v));
+    return tr;
+  }));
+}
+
+// Tabs above the list: Credits or Awards, over the same filtered people.
+function showPanel(id) {
+  for (const b of document.querySelectorAll('.blades button[data-panel]')) {
+    if (b.dataset.panel === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    $id(b.dataset.panel).hidden = b.dataset.panel !== id;
+  }
+  if (id === 'p-awards') {
+    msg('aw-msg', awardCtx ? '' : 'Awards could not be loaded; reopen Maintenance to retry.');
+    renderAwardLog();
+  }
+  drawHistory();
+}
+for (const b of document.querySelectorAll('.blades button[data-panel]')) b.onclick = () => showPanel(b.dataset.panel);
+
+// ---------- bulk add ----------
+
+let bulk = [];          // rows being edited: { line, results, mundaneId, classId, credits, status }
+
+$id('b-file').onchange = async () => {
+  const file = $id('b-file').files[0];
+  if (file) $id('b-text').value = await file.text();
+};
+
+// Not jsork's search, which stops at 20 alphabetically and could cut off a local player with a common name. 100 is the ORK's maximum.
+function lookupPlayer(term) {
+  return new Promise((resolve, reject) => {
+    $.post(ORK + '?', { call: 'SearchService/Player', type: 'All', search: term, limit: '100', Token: jsork.TOKEN }, null, 'json')
+      .done(d => {
+        if (!ok(d)) return reject(d);
+        const { ParkId, KingdomId } = pm();
+        resolve({ results: CasiaMatch.rankPlayers(d.Result || [], term, ParkId, KingdomId),
+          mundaneId: String((CasiaMatch.bestPlayer(d.Result || [], term, ParkId, KingdomId) || {}).MundaneId || '') });
+      })
+      .fail((x, status) => reject(new Error(`Player search: ${status}`)));
+  });
+}
+
+$id('btn-bulk-check').onclick = async () => {
+  const lines = CasiaMatch.parseBulk($id('b-text').value);
+  if (!lines.length) return msg('bulk-msg', 'Enter at least one "Persona,Class" line.');
+  // Dated rows are for park days; in an event they would all pile onto one occurrence.
+  if (settings().mode === 'event' && lines.some(l => l.date)) return msg('bulk-msg', 'Rows with their own dates only work for a park day. Change Setup to the park first.');
+  const btn = $id('btn-bulk-check');
+  btn.disabled = true;
+  try {
+    await allClasses();
+    bulk = [];
+    for (const [i, l] of lines.entries()) {
+      msg('bulk-msg', `Looking up ${i + 1} of ${lines.length}…`);
+      const found = l.persona.length >= 2 ? await lookupPlayer(l.persona) : { results: [], mundaneId: '' };
+      bulk.push({
+        line: l, ...found,
+        classId: String((CasiaMatch.findClass(classList, l.className) || {}).ClassId || ''),
+        credits: l.credits || settings().credits,
+        status: '',
+      });
+    }
+    msg('bulk-msg', 'Check each row, fix any blanks, then Add all.');
+    renderBulk();
+  } catch (err) {
+    msg('bulk-msg', 'Lookup failed: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// A sheet row's own date, otherwise the date picked in Maintenance.
+const bulkDate = (b, target = viewSetup()) => b.line.date || target.date;
+
+function renderBulk() {
+  $id('b-table').hidden = $id('btn-bulk-submit').hidden = !bulk.length;
+  $id('b-rows').replaceChildren(...bulk.map((b, i) => {
+    const who = el('select');
+    who.append(el('option', b.results.length ? `— choose "${b.line.persona}" —` : `"${b.line.persona}" not found`, { value: '' }),
+      ...b.results.map(r => el('option', `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}${Number(r.Waivered) === 1 ? '' : ' · NO WAIVER'}`,
+        { value: String(r.MundaneId) })));
+    who.value = b.mundaneId;
+    who.onchange = () => { b.mundaneId = who.value; };
+    // Re-looks up this row only; Enter or leaving the box runs it. An added row is already in the ORK, so it has nothing to change.
+    const again = el('input', null, { type: 'search', placeholder: 'Search', ariaLabel: `Search again for ${b.line.persona}`, hidden: b.status === 'Added' });
+    again.onchange = async () => {
+      const term = again.value.trim();
+      if (term.length < 2) return msg('bulk-msg', 'Type at least 2 letters to search.');
+      again.disabled = true;
+      try {
+        const { results, mundaneId } = await lookupPlayer(term);
+        Object.assign(b, { line: { ...b.line, persona: term }, results, mundaneId, status: '' });
+        msg('bulk-msg', results.length ? `${results.length} found for "${term}". Check that row's Player.` : `No one found for "${term}".`);
+        renderBulk();
+      } catch (err) {
+        again.disabled = false;
+        msg('bulk-msg', 'Search failed: ' + errText(err));
+      }
+    };
+    const cls = el('select');
+    cls.append(el('option', b.line.className ? `— "${b.line.className}"? —` : '— class —', { value: '' }),
+      ...classList.map(c => el('option', c.ClassName, { value: String(c.ClassId) })));
+    cls.value = b.classId;
+    cls.onchange = () => { b.classId = cls.value; };
+    const cr = el('input', null, { type: 'number', min: 1, max: 10, value: b.credits });
+    cr.onchange = () => { b.credits = Number(cr.value); };
+    const rm = el('button', '✕', { className: 'secondary', title: 'Drop this row' });
+    rm.onclick = () => { bulk.splice(i, 1); renderBulk(); };
+    const tr = el('tr');
+    tr.append(el('td', bulkDate(b)));
+    const whoCell = el('td');
+    whoCell.append(who, again);
+    tr.append(whoCell);
+    for (const c of [cls, cr]) tr.append(el('td').appendChild(c).parentNode);
+    tr.append(el('td', b.status), el('td').appendChild(rm).parentNode);
+    return tr;
+  }));
+}
+
+$id('btn-bulk-submit').onclick = async () => {
+  const todo = bulk.filter(b => b.status !== 'Added');
+  if (todo.some(b => !b.mundaneId || !b.classId || !(b.credits > 0))) return msg('bulk-msg', 'Every row needs a player, a class and credits. Drop rows you don\'t want.');
+  const btn = $id('btn-bulk-submit');
+  btn.disabled = true;
+  try {
+    const target = viewSetup();
+    const signedIn = {}; // date: Set of MundaneIds, loaded once per date
+    for (const b of todo) {
+      const p = b.results.find(r => String(r.MundaneId) === b.mundaneId);
+      const c = classList.find(x => String(x.ClassId) === b.classId);
+      const setup = { ...target, date: bulkDate(b, target) };
+      const already = signedIn[setup.date] ||= new Set((await attendanceRows(setup)).map(a => String(a.MundaneId)));
+      if (already.has(b.mundaneId)) b.status = 'Already signed in';
+      else if (isSuspended(p)) b.status = 'Suspended in the ORK: not added';
+      else {
+        try {
+          await addAttendance(p, c.ClassId, b.credits, setup);
+          already.add(b.mundaneId);
+          addLog('bulk-add', p, `${c.ClassName} +${b.credits} ${setup.date}`);
+          b.status = 'Added';
+        } catch (err) { b.status = 'Failed: ' + errText(err); }
+      }
+      renderBulk();
+    }
+    const added = bulk.filter(b => b.status === 'Added');
+    const dates = new Set(added.map(b => bulkDate(b, target)));
+    msg('bulk-msg', `${added.length} of ${bulk.length} added${dates.size === 1 ? ' to ' + [...dates][0] : dates.size ? ` across ${dates.size} dates` : ''}.`);
+    renderLog();
+    await renderHistory();
+  } catch (err) {
+    msg('bulk-msg', 'Bulk add failed: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 function renderLog() {
   const log = JSON.parse(localStorage.getItem('casia.log') || '[]').slice(0, 200);
@@ -388,9 +1240,202 @@ function renderLog() {
   }));
 }
 
+// The shared log from every device on this site (log.php), newest first.
+async function renderServerLog() {
+  msg('s-log-msg', 'Loading…');
+  try {
+    const r = await fetch('log.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, read: 500 }) });
+    const d = await r.json().catch(() => ({ error: `log.php: HTTP ${r.status}` }));
+    if (d.error) throw new Error(d.error);
+    $id('s-log').replaceChildren(...d.entries.map(l => {
+      const tr = el('tr');
+      for (const v of [new Date(l.at).toLocaleString(), l.device, l.officer, l.type, l.persona, l.detail]) tr.append(el('td', v));
+      return tr;
+    }));
+    const waiting = JSON.parse(localStorage.getItem('casia.pending') || '[]').length;
+    msg('s-log-msg', waiting ? `${waiting} entr${waiting > 1 ? 'ies' : 'y'} from this device not sent yet.` : '');
+  } catch (err) { msg('s-log-msg', 'Could not load the shared log: ' + errText(err)); }
+}
+$id('btn-s-log').onclick = renderServerLog;
+
+// The BOM makes Excel read names like "Élan" as UTF-8.
+function downloadCsv(name, headers, rows) {
+  const url = URL.createObjectURL(new Blob(['﻿' + CasiaMatch.toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }));
+  el('a', null, { href: url, download: `${name}-${today()}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$id('btn-m-log-csv').onclick = () => downloadCsv('casia-device-log', ['When', 'What', 'Persona', 'Mundane ID', 'Detail'],
+  JSON.parse(localStorage.getItem('casia.log') || '[]').map(l => [l.at, l.type, l.persona, l.mundaneId, l.detail]));
+
+$id('btn-s-log-csv').onclick = async () => {
+  try {
+    const r = await fetch('log.php', { method: 'POST', body: JSON.stringify({ token: pm().Token, read: 50000 }) });
+    const d = await r.json().catch(() => ({ error: `log.php: HTTP ${r.status}` }));
+    if (d.error) throw new Error(d.error);
+    downloadCsv('casia-all-devices-log', ['When', 'Device', 'Officer', 'Officer ID', 'What', 'Persona', 'Mundane ID', 'Detail', 'Device clock'],
+      d.entries.map(l => [new Date(l.at).toLocaleString(), l.device, l.officer, l.officer_id, l.type, l.persona, l.mundane_id, l.detail, l.device_at]));
+  } catch (err) { msg('s-log-msg', 'Could not download the shared log: ' + errText(err)); }
+};
+
+// ---------- self sign-in links (signin.php) ----------
+// Players open ?join=CODE on their own phone and ask to be signed in; nothing reaches the ORK until an officer
+// loads the requests into Bulk add here. The phone never has an officer token.
+
+const joinCode = new URLSearchParams(location.search).get('join');
+const joinUrl = code => location.origin + location.pathname + '?join=' + code;
+let joinCredits = 0; // what this link's sign-in is worth
+
+async function signin(body) {
+  const r = await fetch('signin.php', { method: 'POST', body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({ error: `signin.php: HTTP ${r.status}` }));
+  if (d.error) throw new Error(d.error);
+  return d;
+}
+
+function joinStep(id) {
+  for (const d of document.querySelectorAll('#join > div')) d.hidden = d.id !== id;
+  msg('join-msg');
+}
+
+async function startJoin() {
+  show('join');
+  joinStep('');
+  msg('join-msg', 'Loading…');
+  try {
+    const info = await signin({ action: 'info', code: joinCode });
+    $id('j-title').textContent = 'Sign in: ' + info.label;
+    joinCredits = info.credits;
+    joinAgain();
+  } catch (err) { msg('join-msg', errText(err)); }
+}
+
+function joinAgain() {
+  $id('j-search-form').reset();
+  $id('j-results').replaceChildren();
+  joinStep('j-search');
+}
+$id('j-again').onclick = joinAgain;
+$id('j-back').onclick = joinAgain;
+
+$id('j-search-form').onsubmit = async e => {
+  e.preventDefault();
+  const term = e.target.term.value.trim();
+  msg('join-msg', 'Searching…');
+  try {
+    const results = await jsork.searchservice.searchPlayer(term);
+    msg('join-msg', results.length ? '' : 'No one found. Try another spelling. New to Amtgard? Please see an officer.');
+    $id('j-results').replaceChildren(...results.map(r => playerChoice(r, () => joinClasses(r))));
+  } catch (err) { msg('join-msg', 'Search failed: ' + errText(err)); }
+};
+
+async function joinClasses(r) {
+  if (isSuspended(r)) return msg('join-msg', `${r.Persona} is marked as suspended in the ORK. Please contact an officer.`);
+  msg('join-msg', 'Loading your classes…');
+  try {
+    const classes = await playerClasses(r.MundaneId);
+    $id('j-who').textContent = r.Persona;
+    $id('j-classes').replaceChildren(...classes.map(c => classChoice(c, () => joinSend(r, c))));
+    joinStep('j-class');
+  } catch (err) { msg('join-msg', 'Could not load your classes: ' + errText(err)); }
+}
+
+async function joinSend(r, c) {
+  const buttons = $id('j-classes').querySelectorAll('button');
+  for (const b of buttons) b.disabled = true;
+  msg('join-msg', 'Sending…');
+  try {
+    const d = await signin({ action: 'request', code: joinCode, mundaneId: r.MundaneId, persona: r.Persona, classId: c.ClassId, className: c.ClassName });
+    const near = CasiaMatch.nearLevelText(c.total + joinCredits);
+    $id('j-done-text').textContent = d.already ? `${r.Persona}, you've already asked to be signed in.` :
+      `Thanks, ${r.Persona}! An officer will add your ${c.ClassName} credit.` + (near ? ` After that: ${near}` : '');
+    joinStep('j-done');
+  } catch (err) {
+    msg('join-msg', 'Could not send: ' + errText(err));
+    for (const b of buttons) b.disabled = false;
+  }
+}
+
+// Maintenance: this officer's open links, newest-closing first.
+async function renderLinks() {
+  try {
+    const { links } = await signin({ action: 'mine', token: pm().Token });
+    $id('l-rows').replaceChildren(...links.map(linkRow));
+    msg('link-msg', links.length ? '' : 'No open sign-in links.');
+  } catch (err) { msg('link-msg', 'Could not load sign-in links: ' + errText(err)); }
+}
+
+function linkRow(l) {
+  const tr = el('tr');
+  tr.append(el('td', l.label), el('td', new Date(l.expires * 1000).toLocaleString()), el('td', String(l.count)));
+  const copy = el('button', 'Copy link');
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(joinUrl(l.code)); msg('link-msg', 'Copied: ' + joinUrl(l.code)); }
+    catch { prompt('Copy this link:', joinUrl(l.code)); }
+  };
+  const load = el('button', 'Load requests');
+  load.onclick = () => loadRequests(l);
+  const close = el('button', 'Close', { className: 'secondary' });
+  close.onclick = async () => {
+    if (!confirm(`Close the sign-in link for ${l.label}? Players can't use it after this.`)) return;
+    try { await signin({ action: 'close', token: pm().Token, code: l.code }); } catch (err) { return msg('link-msg', 'Close failed: ' + errText(err)); }
+    renderLinks();
+  };
+  tr.append(...[copy, load, close].map(b => el('td').appendChild(b).parentNode));
+  return tr;
+}
+
+$id('btn-link-new').onclick = async () => {
+  const s = settings();
+  try {
+    const d = await signin({ action: 'create', token: pm().Token, setup: { ...s, label: configText(s) } });
+    addLog('link-created', null, `${configText(s)} until ${new Date(d.expires * 1000).toLocaleString()}`);
+    await renderLinks();
+    try { await navigator.clipboard.writeText(joinUrl(d.code)); msg('link-msg', 'Link made and copied: ' + joinUrl(d.code)); }
+    catch { msg('link-msg', 'Link made: ' + joinUrl(d.code)); }
+  } catch (err) { msg('link-msg', 'Could not make a link: ' + errText(err)); }
+};
+
+// Bulk add credits the date/occurrence picked in Maintenance, so a link's requests load only while that matches the link.
+const setupKey = s => s.mode === 'event' ? 'event ' + s.detailId : `park ${s.parkId} ${s.date}`;
+
+async function loadRequests(l) {
+  if (setupKey(l.setup) !== setupKey(viewSetup())) return msg('link-msg', `That link is for ${l.label}. Change Setup, or the date or occurrence above, to match it first.`);
+  try {
+    const { requests } = await signin({ action: 'requests', token: pm().Token, code: l.code });
+    if (!requests.length) return msg('link-msg', 'No requests on that link yet.');
+    await allClasses();
+    bulk = [];
+    for (const [i, q] of requests.entries()) {
+      msg('link-msg', `Checking ${i + 1} of ${requests.length}…`);
+      // The ORK record, not the phone's word, supplies the name and waiver flag shown in the table.
+      const p = await jsork.player.getInfo(q.mundaneId).catch(() => null);
+      bulk.push({
+        line: { persona: q.persona, className: q.className },
+        results: p && p.Persona ? [{ ...p, MundaneId: q.mundaneId }] : [],
+        mundaneId: p && p.Persona ? String(q.mundaneId) : '',
+        classId: String((classList.find(c => Number(c.ClassId) === Number(q.classId)) || {}).ClassId || ''),
+        credits: l.setup.credits,
+        status: '',
+      });
+    }
+    renderBulk();
+    msg('link-msg');
+    msg('bulk-msg', `${requests.length} request${requests.length > 1 ? 's' : ''} loaded from the link. Check each row, then Add all.`);
+    $id('b-table').scrollIntoView({ behavior: 'smooth' });
+  } catch (err) { msg('link-msg', 'Could not load requests: ' + errText(err)); }
+}
+
 // ---------- boot ----------
 
+// The test site writes to the real ORK too, so make it impossible to mistake for production.
+if (location.hostname.startsWith('test.')) {
+  document.querySelector('header').classList.add('test-site');
+  document.title = 'TEST · ' + document.title;
+}
+
 (async function boot() {
+  if (joinCode) return startJoin();
   const p = pm();
   if (!p) return show('login');
   // WhoAmI only returns a UserId for a live session. If ORK can't be reached, keep the login and carry on.
@@ -401,5 +1446,6 @@ function renderLog() {
     return msg('login-msg', 'Your ORK login has expired. Please log in again.');
   }
   jsork.TOKEN = p.Token;
-  settings() ? startKiosk() : openSetup();
+  flushLog();
+  resume();
 })();
