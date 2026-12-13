@@ -25,6 +25,15 @@ const settings = () => JSON.parse(localStorage.getItem('casia.settings') || 'nul
 const pm = () => JSON.parse(localStorage.getItem('casia.pm') || 'null');
 const savePm = p => localStorage.setItem('casia.pm', JSON.stringify(p));
 
+// Once a user has over 6 ORK sessions, a login ends all their other sessions with the same Client label, so a shared
+// 'CASIA/1.0' logged out the other kiosks. A label per device only clears this device's old sessions (password re-checks).
+function orkLogin(user, pass) {
+  let id = localStorage.getItem('casia.deviceId');
+  if (!id) localStorage.setItem('casia.deviceId', id = crypto.randomUUID().slice(0, 8));
+  jsork.CLIENT = 'CASIA/1.0 #' + id;
+  try { return jsork.login(user, pass); } finally { jsork.CLIENT = 'CASIA/1.0'; } // jsork.login sends the label synchronously
+}
+
 // ---------- helpers ----------
 
 // Raw ORK call, for responses jsork reshapes or drops fields from (ClassId, attendance by date, UpdatePlayer).
@@ -123,7 +132,7 @@ $id('login-form').onsubmit = async e => {
   const f = e.target;
   msg('login-msg', 'Logging in…');
   try {
-    const p = await jsork.login(f.user.value, f.pass.value);
+    const p = await orkLogin(f.user.value, f.pass.value);
     savePm({ Token: p.Token, MundaneId: p.MundaneId, UserName: p.UserName, Persona: p.Persona, KingdomId: p.KingdomId, ParkId: p.ParkId });
     f.reset();
     msg('login-msg');
@@ -156,7 +165,7 @@ async function confirmPm() {
   if (!pass) return false;
   const token = jsork.TOKEN;
   try {
-    const p = await jsork.login(pm().UserName, pass);
+    const p = await orkLogin(pm().UserName, pass);
     savePm({ ...pm(), Token: p.Token });
     return true;
   } catch (err) {
@@ -171,12 +180,13 @@ async function confirmPm() {
 const setupForm = $id('setup-form');
 let setupDirty = false; // edited since Setup opened or was saved
 setupForm.oninput = () => { setupDirty = true; msg('setup-msg'); };
+// Maintenance and Kiosk need a saved setup.
+const enableSetupTabs = () => { for (const b of document.querySelectorAll('#setup .screens button:not([aria-current])')) b.disabled = !settings(); };
 
 async function openSetup() {
   show('setup');
   setupDirty = false;
-  // Maintenance and Kiosk need a saved setup.
-  for (const b of document.querySelectorAll('#setup .screens button:not([aria-current])')) b.disabled = !settings();
+  enableSetupTabs();
   const s = settings() || { mode: 'park', parkId: pm().ParkId, date: today(), credits: 1 };
   setupForm.mode.value = s.mode;
   setupForm.date.value = s.date || today();
@@ -394,6 +404,7 @@ setupForm.onsubmit = async e => {
   addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}` +
     (f.waiverBypass.checked ? '; Jotform waiver check bypassed' : ''));
   renderConfigLabel();
+  enableSetupTabs();
   msg('setup-msg', 'Saved.');
 };
 
@@ -508,7 +519,12 @@ async function findWaiver(p) {
 // Looks the player up in the Jotform waivers; sets the ORK flag only for players in the PM's kingdom.
 async function checkWaiver(p, afterForm) {
   msg('kiosk-msg', 'Looking up your waiver…');
-  const found = await findWaiver(p);
+  let found = await findWaiver(p);
+  // Jotform's API can return a just-submitted waiver without its answers for a few seconds, so look again before giving up.
+  for (let i = 0; !found && afterForm && i < 2; i++) {
+    await new Promise(r => setTimeout(r, 5000));
+    found = await findWaiver(p);
+  }
   if (!found) {
     for (const w of document.querySelectorAll('#k-waiver .who')) w.textContent = p.Persona;
     // The names waiver.php matches on (waiver_match.php), so the player types what will be found.
