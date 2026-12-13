@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <header>
@@ -105,13 +105,18 @@
 
     <div id="k-waiver" hidden>
       <h2>Waiver needed</h2>
-      <p>We couldn't find a Polaris waiver for <b class="who"></b>. Please fill it in, then tap <b>I've submitted it</b>.</p>
-      <p>So we can find it, enter your names exactly as they are in the ORK:<br>
-        Participant's Printed Name: <b id="w-printed"></b><br>
-        Amtgard Name: <b id="w-persona"></b></p>
-      <iframe id="waiver-frame" title="Amtgard Polaris waiver"></iframe>
+      <p>We couldn't find a Polaris waiver for <b class="who"></b>. Please fill in the form below.</p>
+      <ol class="waiver-steps">
+        <li>Enter your names exactly as they are in the ORK, so we can find your waiver:<br>
+          Participant's Printed Name: <b id="w-printed"></b><br>
+          Amtgard Name: <b id="w-persona"></b></li>
+        <li><b>Scroll down inside the form.</b> It is longer than the box it sits in.</li>
+        <li><b>Sign in all three places.</b> The form has three separate signature boxes further down. Don't stop after the first one.</li>
+        <li>Tap <b>Submit</b> at the bottom of the form, then tap <b>I've submitted it</b> here.</li>
+      </ol>
       <button id="btn-waiver-done">I've submitted it</button>
       <button type="button" class="secondary cancel">Cancel</button>
+      <iframe id="waiver-frame" title="Amtgard Polaris waiver"></iframe>
     </div>
 
     <div id="k-class" hidden>
@@ -154,13 +159,7 @@
   <section id="maint" hidden>
     <nav class="blades screens" aria-label="Screens">
       <button type="button" data-screen="setup">Setup</button>
-      <div class="with-flags">
-        <button type="button" data-screen="maint" aria-current="page">Maintenance</button>
-        <nav class="blades flags" aria-label="Maintenance">
-          <button type="button" data-panel="p-credits" aria-current="page">Credits</button>
-          <button type="button" data-panel="p-awards">Awards</button>
-        </nav>
-      </div>
+      <button type="button" data-screen="maint" aria-current="page">Maintenance</button>
       <button type="button" data-screen="kiosk">Kiosk</button>
     </nav>
     <label class="event-only">Occurrence <select id="m-detail"></select></label>
@@ -203,20 +202,6 @@
       <p class="msg" id="bulk-msg"></p>
     </div>
 
-    <div id="p-awards" hidden>
-      <label>Given by <select id="aw-givenby"></select></label>
-      <table id="aw-table">
-        <thead><tr><th data-sort="Persona">Persona</th><th data-sort="Kingdom">Kingdom</th><th>Award</th><th>Title</th><th>Level</th><th>Note</th><th></th></tr></thead>
-        <tbody id="aw-rows"></tbody>
-      </table>
-      <p class="msg" id="aw-msg"></p>
-      <h3>Awards given on this device</h3>
-      <table>
-        <thead><tr><th>When</th><th>Player</th><th>Award</th></tr></thead>
-        <tbody id="aw-log"></tbody>
-      </table>
-    </div>
-
     <h3>This device's log <button id="btn-m-log-csv" class="secondary small">Download CSV</button></h3>
     <div class="scroll">
     <table>
@@ -246,7 +231,7 @@
 
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
-<script src="match.js?v=10"></script>
-<script src="app.js?v=46"></script>
+<script src="match.js?v=11"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>

@@ -65,66 +65,6 @@
 
   const findClass = (classes, name) => classes.find(c => norm(c.ClassName) === norm(name)) || null;
 
-  // ORK lets an officer enter awards only for players whose home park they hold a grant on; kingdom grants cover the
-  // kingdom's parks (kingdomParks: { kingdomId: [parkId, …] }). This only greys out the form; ORK still checks.
-  function canAward(auths, homeParkId, kingdomParks) {
-    const park = Number(homeParkId);
-    return park > 0 && auths.some(a => a.Type === 'admin' ||
-      (a.Type === 'Park' && Number(a.Id) === park) ||
-      (a.Type === 'Kingdom' && (kingdomParks[a.Id] || []).some(id => Number(id) === park)));
-  }
-
-  // Copied from the ORK's class.Award.php (no service call exposes them).
-  // shortcut: these go stale if the ORK adds a ladder; re-copy GetLadderMasterMap and pseudoLadderKingdomAwardIds then.
-  const LADDER_MASTER = { 21: 1, 22: 2, 23: 3, 24: 4, 25: 5, 26: 6, 27: 12, 28: 7, 29: 9, 30: 8, 32: 10, 33: 11, 239: 240, 243: 244 };
-  const KINGDOM_LADDERS = [7067, 7249, 6628, 5813, 6045, 6050, 6430, 6283, 7055, 6403, 6297, 7273, 7070, 6311, 6310, 7277, 6411, 6771, 6577, 94, 7084, 6171, 6574, 7254, 7513];
-  const ZODIAC = 30, CUSTOM_BASE = 94, MASTER_MIN_LEVEL = 9;
-  const TITLE_GROUPS = ['Knighthoods', 'Masterhoods', 'Paragons', 'Noble Titles', 'Associate Titles', 'Other Titles'];
-
-  // Canonical awards match across kingdoms by AwardId; kingdom-made ones have no real base award, so use their own id.
-  function sameAward(held, w) {
-    const id = Number(w.AwardId);
-    return id > 0 && id !== CUSTOM_BASE ? Number(held.AwardId) === id : Number(held.KingdomAwardId) === Number(w.KingdomAwardId);
-  }
-  const isLadder = w => Number(w.IsLadder) === 1 || KINGDOM_LADDERS.includes(Number(w.KingdomAwardId));
-  const isCustomAward = w => ['Custom Award', 'Custom Title'].includes(w.KingdomAwardName) || ['Custom Award', 'Custom Title'].includes(w.AwardName);
-  const heldLevel = (held, w) => Math.max(0, ...held.filter(h => sameAward(h, w)).map(h => Number(h.Rank) || 0));
-
-  // Levels that can still be given: above the highest held, up to the ladder's top.
-  function levelChoices(held, w) {
-    const levels = [];
-    for (let n = heldLevel(held, w) + 1; n <= (Number(w.AwardId) === ZODIAC ? 12 : 10); n++) levels.push(n);
-    return levels;
-  }
-
-  // A Master title needs level 9 of its ladder, and isn't offered again once held. Other awards are always offered.
-  function masterAllowed(held, w) {
-    const master = Number(w.AwardId);
-    const ladder = Object.keys(LADDER_MASTER).find(k => LADDER_MASTER[k] === master);
-    if (!ladder) return true;
-    if (held.some(h => Number(h.AwardId) === master)) return false;
-    return held.some(h => Number(h.AwardId) === Number(ladder) && Number(h.Rank) >= MASTER_MIN_LEVEL);
-  }
-
-  // The newest award this would repeat: same level on a ladder, otherwise any earlier award of the same kind.
-  function duplicateOf(held, w, rank) {
-    const same = held.filter(h => sameAward(h, w) && (!isLadder(w) || Number(h.Rank) === Number(rank)));
-    return same.reduce((newest, h) => (!newest || String(h.Date) > String(newest.Date) ? h : newest), null);
-  }
-
-  // Title group, following the ORK's own dropdown groups; '' means it belongs in the Award column.
-  function titleGroup(w) {
-    const name = w.KingdomAwardName, peerage = w.Peerage, cls = Number(w.TitleClass) || 0, title = Number(w.IsTitle) === 1;
-    if (isLadder(w) || name === 'Weaponmaster') return '';
-    if (name === 'Defender' || name === 'Master') return 'Noble Titles';
-    if (peerage === 'Knight') return 'Knighthoods';
-    if (peerage === 'Paragon') return 'Paragons';
-    if (peerage === 'Master' || (title && cls === 10)) return 'Masterhoods';
-    if (['Squire', 'Man-At-Arms', 'Page', 'Lords-Page'].includes(peerage) || name === 'Apprentice') return 'Associate Titles';
-    if ((title && cls >= 30) || name === 'Esquire') return 'Noble Titles';
-    return title ? 'Other Titles' : '';
-  }
-
   // "2 credits to go until level 3." when 1 or 2 credits from the next level, otherwise ''. Same thresholds as jsork's levelForCredits.
   function nearLevelText(credits) {
     const at = [5, 12, 21, 34, 53];
@@ -167,7 +107,7 @@
       EventStart: date + start.slice(10), EventEnd: day(date, span) + end.slice(10) };
   }
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, TITLE_GROUPS, isLadder, isCustomAward, levelChoices, masterAllowed, duplicateOf, titleGroup, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn };
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);

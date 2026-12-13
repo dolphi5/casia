@@ -28,7 +28,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .choices button { width: 100%; height: 100%; margin: 0; text-align: left; }
 .choices small { display: block; opacity: .8; }
 .hint { display: block; font-size: .85rem; opacity: .8; }
-#waiver-frame { width: 100%; height: 65vh; border: 1px solid #ccc; background: #fff; }
+.waiver-steps li { margin-bottom: .4rem; }
+#waiver-frame { margin-top: .5rem; width: 100%; height: 65vh; border: 1px solid #ccc; background: #fff; }
 #k-done { text-align: center; padding: 3rem 0; }
 .msg { color: #a00; min-height: 1.4em; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: 1.5rem; }
@@ -40,32 +41,10 @@ th[data-sort] { cursor: pointer; user-select: none; }
 th[aria-sort=ascending]::after { content: ' ▲'; }
 th[aria-sort=descending]::after { content: ' ▼'; }
 .inline label { display: inline-block; margin-right: 1rem; }
-/* Maintenance tabs: Credits / Awards over the same list. */
+/* Setup | Maintenance | Kiosk tabs. */
 .blades { display: flex; gap: .3rem; border-bottom: 2px solid #23395b; margin: 1rem 0 .5rem; }
 .blades button { margin: 0; border-radius: 6px 6px 0 0; background: #dde3ec; color: #23395b; }
 .blades button[aria-current] { background: #23395b; color: #fff; }
-/* Credits/Awards are two half-height flags on the Maintenance tab's right edge. */
-.with-flags { display: flex; }
-.with-flags > button { border-top-right-radius: 0; }
-.blades.flags { flex-direction: column; gap: 1px; border: 0; margin: 0; }
-.blades.flags button { flex: 1; padding: 0 .7rem; font-size: .75rem; line-height: 1; text-align: left; border-radius: 0 5px 5px 0; }
-/* Narrower tabs so the flags still fit on one line on a phone. */
-@media (max-width: 600px) { .screens > button, .with-flags > button { padding-inline: .7rem; } }
-#aw-table td { vertical-align: top; }
-#aw-table td[data-label=Level] { min-width: 7em; }
-#aw-table .aw-actions small { display: block; }
-/* Too many columns for a phone: each person becomes a card, with sorting kept. */
-@media (max-width: 600px) {
-  #aw-table thead th:not([data-sort]) { display: none; }
-  #aw-table tr { display: block; padding: .5rem 0; border-bottom: 1px solid #ddd; }
-  #aw-table td { display: block; border: 0; padding: .2rem 0; }
-  #aw-table thead th { display: inline-block; border: 0; }
-  #aw-table tbody td:first-child { font-weight: bold; }
-  #aw-table td[data-label=Level]::before { content: 'Level '; }
-  #aw-table td[data-label=Level] select { width: auto; }
-  #aw-table td select, #aw-table td input { padding: .5rem; font-size: 1rem; }
-  #aw-table .aw-actions button { padding: .5rem 1.2rem; }
-}
 button.small { padding: .2rem .7rem; font-size: .8rem; vertical-align: middle; }
 /* About 20 rows tall, then scrolls under a fixed header. */
 .scroll { max-height: 39rem; overflow-y: auto; margin-bottom: 1.5rem; }
