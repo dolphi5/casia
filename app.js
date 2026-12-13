@@ -488,7 +488,15 @@ $id('search-form').term.oninput = () => {
 
 const isSuspended = p => Number(p.Suspended) === 1;
 
-async function pick(mundaneId, newNote = '') {
+// One kiosk lookup at a time: repeated taps during a slow lookup each ran it, and late ones reopened the class list after sign-in.
+let kioskBusy = false;
+const oneAtATime = fn => async (...args) => {
+  if (kioskBusy) return;
+  kioskBusy = true;
+  try { return await fn(...args); } finally { kioskBusy = false; }
+};
+
+const pick = oneAtATime(async (mundaneId, newNote = '') => {
   msg('kiosk-msg', 'Checking…');
   const p = current = { ...(await jsork.player.getInfo(mundaneId)), newNote };
   if (isSuspended(p)) return done(`${p.Persona} is marked as suspended in the ORK.`, 'Please contact an officer.', READ_MS);
@@ -496,7 +504,7 @@ async function pick(mundaneId, newNote = '') {
   // With the Jotform bypass on, unwaivered players sign in anyway; submit() notes it in the log.
   if (Number(p.Waivered) === 1 || settings().waiverBypass) return showClasses(p);
   return checkWaiver(p, false);
-}
+});
 
 async function attendanceRows(s = settings(), detailId = s.detailId, date = s.date) {
   if (s.mode === 'event') return (await jsork.event.getAttendance(s.eventId, detailId)) || [];
@@ -545,7 +553,7 @@ async function checkWaiver(p, afterForm) {
   return showClasses(p);
 }
 
-$id('btn-waiver-done').onclick = guard(() => checkWaiver(current, true));
+$id('btn-waiver-done').onclick = guard(oneAtATime(() => checkWaiver(current, true)));
 
 const playerClasses = async mundaneId => {
   const d = await ork('Player/GetPlayerClasses', { MundaneId: mundaneId });
