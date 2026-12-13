@@ -450,7 +450,10 @@ function done(text, sub = '', ms = RESET_MS) {
 
 // Wraps a kiosk action so any failure shows on screen instead of silently stalling.
 const guard = fn => async (...args) => {
-  try { await fn(...args); } catch (err) { msg('kiosk-msg', 'Something went wrong: ' + errText(err) + ' — please ask an officer.'); }
+  try { await fn(...args); } catch (err) {
+    msg('kiosk-msg', 'Something went wrong: ' + errText(err) + ' — please ask an officer.');
+    $id('kiosk-msg').scrollIntoView({ block: 'nearest' }); // it's below the step, off-screen on a phone
+  }
 };
 
 for (const b of document.querySelectorAll('#kiosk .cancel')) b.onclick = resetKiosk;
@@ -466,8 +469,21 @@ $id('search-form').onsubmit = guard(async e => {
   const exact = e.submitter && CasiaMatch.exactPlayer(results, term);
   if (exact) return pick(exact.MundaneId);
   msg('kiosk-msg', results.length ? '' : 'No one found. Try another spelling, or tap "I\'m new".');
-  $id('results').replaceChildren(...results.map(r => playerChoice(r, guard(() => pick(r.MundaneId)))));
+  $id('results').replaceChildren(...results.map(r => playerChoice(r, guard(e => pickResult(e.currentTarget, r)))));
 });
+
+// The lookup takes a few seconds and "Checking…" is off-screen on a phone, so the tapped name says it, and the others wait.
+async function pickResult(b, r) {
+  const small = b.querySelector('small'), was = small.textContent, buttons = $id('results').querySelectorAll('button');
+  clearTimeout(searchTimer);
+  document.activeElement.blur(); // closes a phone keyboard so the next screen shows
+  for (const x of buttons) x.disabled = x !== b;
+  small.textContent = 'Checking…';
+  try { await pick(r.MundaneId); } finally {
+    small.textContent = was;
+    for (const x of buttons) x.disabled = false;
+  }
+}
 
 // Big tap targets for the search results and class lists (kiosk and self sign-in).
 function choice(text, small, onclick) {
