@@ -540,7 +540,7 @@ async function alreadySignedIn(p) {
 
 // Asks waiver.php, which holds the Jotform key server-side, whether the player has a Polaris waiver.
 async function findWaiver(p) {
-  const r = await fetch('waiver.php', { method: 'POST', body: JSON.stringify({ token: jsork.TOKEN, mundaneId: p.MundaneId, persona: p.Persona, given: p.GivenName, surname: p.Surname }) });
+  const r = await fetch('waiver.php', { method: 'POST', body: JSON.stringify({ token: jsork.TOKEN, persona: p.Persona, given: p.GivenName, surname: p.Surname }) });
   const d = await r.json().catch(() => ({ error: `waiver.php: HTTP ${r.status}` }));
   if (d.error) throw new Error(d.error);
   return d.found ? d : null;

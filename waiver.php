@@ -32,8 +32,7 @@ $today = date('Y-m-d');
 $cache = $db->query('SELECT loaded_on, data FROM casia_waiver_cache WHERE id = 1')->fetch();
 
 $dirty = false;
-// A copy saved before rows had the ORK link counts as stale.
-if ($cache && $cache['loaded_on'] === $today && str_contains($cache['data'], '"orkQid"')) {
+if ($cache && $cache['loaded_on'] === $today) {
   $rows = array_column(json_decode($cache['data'], true) ?: [], null, 'id');
   $found = casia_find_waiver($rows, $in);
   if (!$found) {
@@ -51,22 +50,6 @@ if ($cache && $cache['loaded_on'] === $today && str_contains($cache['data'], '"o
   }
   $found = casia_find_waiver($rows, $in);
   $dirty = true;
-}
-
-// Writes the player's ORK profile link onto a matched waiver that has none. Needs a full-access Jotform key;
-// a failure only goes to the error log, so sign-in carries on.
-$mundaneId = (int)($in['mundaneId'] ?? 0);
-$qid = casia_ork_qid($rows);
-if ($found && $found['ork'] === '' && $mundaneId > 0 && $qid !== '') {
-  $url = 'https://ork.amtgard.com/orkui/index.php?Route=Player/index/' . $mundaneId;
-  $res = get_json('https://api.jotform.com/submission/' . rawurlencode($found['id']) . '?' . http_build_query(['apiKey' => $config['jotform_key']]),
-    [CURLOPT_POSTFIELDS => http_build_query(['submission' => [$qid => $url]])]);
-  if (($res['responseCode'] ?? 0) === 200) {
-    $rows[$found['id']]['ork'] = $url;
-    $dirty = true;
-  } else {
-    error_log('CASIA: ORK link not saved on Jotform ' . $found['id'] . ': ' . ($res['message'] ?? $GLOBALS['casia_last_fail']));
-  }
 }
 
 if ($dirty) $save($today, $rows);

@@ -13,13 +13,10 @@ $subs = [
             22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => ' Bayrd ']]),
   sub('c', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Ghost']], 'DELETED'),
   sub('d', [17 => ['text' => "Parent/Guardian's Printed Name", 'answer' => 'Pat Parent']]),
-  sub('e', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Élan'],
-            30 => ['text' => 'Ork Profile', 'answer' => ' https://ork.amtgard.com/orkui/index.php?Route=Player/index/42 ']]),
+  sub('e', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Élan']]),
 ];
 $subs = casia_waiver_rows($subs);
 check(count($subs) === 4 && $subs['b']['amtgard'] === 'bayrd' && $subs['a']['printed'] === 'jane doe', 'rows: trimmed to id and names, deleted dropped');
-check($subs['e']['ork'] === 'https://ork.amtgard.com/orkui/index.php?Route=Player/index/42' && $subs['e']['orkQid'] === '30' && $subs['a']['ork'] === '', 'rows: ORK link kept as typed, with its question id');
-check(casia_ork_qid($subs) === '30' && casia_ork_qid([]) === '', 'ORK question id from any row that has it');
 
 check((casia_find_waiver($subs, ['persona' => 'bayrd'])['id'] ?? null) === 'b', 'persona match, case/space-insensitive');
 check((casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'])['id'] ?? null) === 'a', 'printed-name match');

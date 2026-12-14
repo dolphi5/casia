@@ -13,30 +13,19 @@ function casia_answer_text($a) {
 }
 
 // Jotform submissions cut down to what matching needs, keyed by submission id; deleted ones are dropped.
-// ork is the "Ork Profile" answer as typed; orkQid is that question's id, for writing a link back.
 function casia_waiver_rows(array $submissions) {
   $rows = [];
   foreach ($submissions as $sub) {
     if (($sub['status'] ?? '') === 'DELETED') continue;
-    $row = ['id' => (string)($sub['id'] ?? ''), 'amtgard' => '', 'printed' => '', 'ork' => '', 'orkQid' => ''];
-    foreach ($sub['answers'] ?? [] as $qid => $a) {
+    $row = ['id' => (string)($sub['id'] ?? ''), 'amtgard' => '', 'printed' => ''];
+    foreach ($sub['answers'] ?? [] as $a) {
       $label = casia_norm($a['text'] ?? '');
       if (str_contains($label, 'amtgard name')) $row['amtgard'] = casia_answer_text($a);
       elseif (str_contains($label, 'participant') && str_contains($label, 'printed name')) $row['printed'] = casia_answer_text($a);
-      elseif (str_contains($label, 'ork profile')) {
-        $row['ork'] = is_string($a['answer'] ?? null) ? trim($a['answer']) : '';
-        $row['orkQid'] = (string)$qid;
-      }
     }
     $rows[$row['id']] = $row;
   }
   return $rows;
-}
-
-// The "Ork Profile" question id. Jotform may leave an empty answer out of a submission, so take it from any row.
-function casia_ork_qid(array $rows) {
-  foreach ($rows as $r) if (($r['orkQid'] ?? '') !== '') return $r['orkQid'];
-  return '';
 }
 
 // Returns the first row (from casia_waiver_rows) matching the player (keys persona, given, surname), or null.
