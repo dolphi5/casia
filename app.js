@@ -1207,7 +1207,9 @@ async function renderLinks() {
 
 function linkRow(l) {
   const tr = el('tr');
-  tr.append(el('td', l.label), el('td', new Date(l.expires * 1000).toLocaleString()), el('td', String(l.count)));
+  // A weekly link shows its window, and the count of its latest night.
+  tr.append(el('td', l.label), el('td', l.weekly ? `Weekly: ${l.weekly}` + (l.paused ? ' (paused)' : '') : new Date(l.expires * 1000).toLocaleString()),
+    el('td', String(l.count) + (l.weekly && l.night ? ` on ${l.night}` : '')));
   const copy = el('button', 'Copy link');
   copy.onclick = async () => {
     try { await navigator.clipboard.writeText(joinUrl(l.code)); msg('link-msg', 'Copied: ' + joinUrl(l.code)); }
@@ -1221,15 +1223,35 @@ function linkRow(l) {
     try { await signin({ action: 'close', token: pm().Token, code: l.code }); } catch (err) { return msg('link-msg', 'Close failed: ' + errText(err)); }
     renderLinks();
   };
-  tr.append(...[copy, load, close].map(b => el('td').appendChild(b).parentNode));
+  const buttons = [copy, load, close];
+  if (l.weekly) {
+    const pause = el('button', l.paused ? 'Resume' : 'Pause', { className: 'secondary' });
+    pause.onclick = async () => {
+      try { await signin({ action: 'pause', token: pm().Token, code: l.code, paused: !l.paused }); } catch (err) { return msg('link-msg', 'Pause failed: ' + errText(err)); }
+      addLog(l.paused ? 'link-resumed' : 'link-paused', null, l.label);
+      renderLinks();
+    };
+    buttons.splice(2, 0, pause);
+  }
+  tr.append(...buttons.map(b => el('td').appendChild(b).parentNode));
   return tr;
 }
 
 $id('btn-link-new').onclick = async () => {
   const s = settings();
+  const weekly = s.mode === 'event' && $id('link-weekly').checked;
   try {
-    const d = await signin({ action: 'create', token: pm().Token, setup: { ...s, label: configText(s) } });
-    addLog('link-created', null, `${configText(s)} until ${new Date(d.expires * 1000).toLocaleString()}`);
+    let times = null;
+    if (weekly) {
+      // The setup's occurrence sets the weekly day and times; the server checks them.
+      const d = await ork('Event/GetEventDetails', { EventId: s.eventId });
+      const o = (d.CalendarEventDetails || []).find(x => Number(x.EventCalendarDetailId) === Number(s.detailId));
+      if (!o) throw new Error('the setup\'s occurrence was not found in the ORK');
+      times = { start: o.EventStart, end: o.EventEnd };
+    }
+    const d = await signin({ action: 'create', token: pm().Token, setup: { ...s, label: weekly ? s.eventName : configText(s) }, ...(weekly ? { weekly: times } : {}) });
+    addLog('link-created', null, weekly ? `${s.eventName}, weekly from ${times.start}` : `${configText(s)} until ${new Date(d.expires * 1000).toLocaleString()}`);
+    $id('link-weekly').checked = false;
     await renderLinks();
     try { await navigator.clipboard.writeText(joinUrl(d.code)); msg('link-msg', 'Link made and copied: ' + joinUrl(d.code)); }
     catch { msg('link-msg', 'Link made: ' + joinUrl(d.code)); }
@@ -1239,11 +1261,15 @@ $id('btn-link-new').onclick = async () => {
 // Bulk add credits the date/occurrence picked in Maintenance, so a link's requests load only while that matches the link.
 const setupKey = s => s.mode === 'event' ? 'event ' + s.detailId : `park ${s.parkId} ${s.date}`;
 
+// A weekly link loads the night of the occurrence picked above, from any occurrence of its event.
 async function loadRequests(l) {
-  if (setupKey(l.setup) !== setupKey(viewSetup())) return msg('link-msg', `That link is for ${l.label}. Change Setup, or the date or occurrence above, to match it first.`);
+  const v = viewSetup();
+  if (l.weekly ? !(v.mode === 'event' && Number(v.eventId) === Number(l.setup.eventId)) : setupKey(l.setup) !== setupKey(v)) {
+    return msg('link-msg', `That link is for ${l.label}. Change Setup, or the date or occurrence above, to match it first.`);
+  }
   try {
-    const { requests } = await signin({ action: 'requests', token: pm().Token, code: l.code });
-    if (!requests.length) return msg('link-msg', 'No requests on that link yet.');
+    const { requests } = await signin({ action: 'requests', token: pm().Token, code: l.code, night: l.weekly ? v.date : '' });
+    if (!requests.length) return msg('link-msg', l.weekly ? `No requests on that link for ${v.date}. Pick that night's occurrence above.` : 'No requests on that link yet.');
     await allClasses();
     bulk = [];
     for (const [i, q] of requests.entries()) {
