@@ -1,7 +1,7 @@
 /* global $, jsork, CasiaMatch */
 'use strict';
 
-const VERSION = '1.1'; // bump on each release
+const VERSION = '1.2'; // bump on each release
 for (const v of document.querySelectorAll('.app-version')) v.textContent = VERSION;
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
@@ -156,7 +156,11 @@ function askPassword() {
   $id('auth-label').textContent = `Officer password for ${pm().Persona}`;
   d.returnValue = '';
   d.showModal();
-  return new Promise(resolve => { d.onclose = () => resolve(d.returnValue === 'ok' ? input.value : null); });
+  return new Promise(resolve => { d.onclose = () => {
+    // Lets another officer sign in on this device; anyone at the kiosk can reach it, hence the confirm.
+    if (d.returnValue === 'logout' && confirm(`Log ${pm().Persona} out of CASIA?`)) $id('btn-logout').click();
+    resolve(d.returnValue === 'ok' ? input.value : null);
+  }; });
 }
 
 // Re-checks the PM password before leaving the kiosk; keeps the existing token if the password is wrong.
