@@ -754,7 +754,10 @@ function drawHistory() {
   for (const th of document.querySelectorAll('th[data-sort]')) {
     th.ariaSort = th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none';
   }
-  $id('m-rows').replaceChildren(...shownRows().map(historyRow));
+  const shown = shownRows();
+  $id('m-rows').replaceChildren(...shown.map(historyRow));
+  // Filtered: "5 of 12", so the officer still sees the day's total.
+  $id('m-total').textContent = `Total: ${shown.length === historyRows.length ? historyRows.length : `${shown.length} of ${historyRows.length}`}`;
   renderPicked();
 }
 
