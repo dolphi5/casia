@@ -195,10 +195,14 @@
       <label>…or load a .csv / .txt file <input id="b-file" type="file" accept=".csv,.txt,text/plain"></label>
       <button id="btn-bulk-check">Check list</button>
       <table id="b-table" hidden>
-        <thead><tr><th>Date</th><th>Player</th><th>Class</th><th>Credits</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="b-all" title="Select all" aria-label="Select all"></th><th>Date</th><th>Player</th><th>Class</th><th>Credits</th><th>Status</th><th></th></tr></thead>
         <tbody id="b-rows"></tbody>
       </table>
-      <button id="btn-bulk-submit" hidden>Add all to ORK</button>
+      <div id="b-actions" hidden>
+        <button id="btn-bulk-submit">Add all to ORK</button>
+        <button type="button" id="btn-bulk-drop" class="secondary">Remove selected</button>
+        <button type="button" id="btn-bulk-clear" class="secondary">Clear all</button>
+      </div>
       <p class="msg" id="bulk-msg"></p>
     </div>
 
@@ -232,6 +236,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
 <script src="match.js?v=11"></script>
-<script src="app.js?v=48"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>

@@ -967,8 +967,11 @@ $id('btn-bulk-check').onclick = async () => {
 const bulkDate = (b, target = viewSetup()) => b.line.date || target.date;
 
 function renderBulk() {
-  $id('b-table').hidden = $id('btn-bulk-submit').hidden = !bulk.length;
+  $id('b-table').hidden = $id('b-actions').hidden = !bulk.length;
+  $id('b-all').checked = bulk.length > 0 && bulk.every(b => b.picked);
   $id('b-rows').replaceChildren(...bulk.map((b, i) => {
+    const tick = el('input', null, { type: 'checkbox', checked: !!b.picked, title: 'Select', ariaLabel: `Select ${b.line.persona}` });
+    tick.onchange = () => { b.picked = tick.checked; $id('b-all').checked = bulk.every(x => x.picked); };
     const who = el('select');
     who.append(el('option', b.results.length ? `— choose "${b.line.persona}" —` : `"${b.line.persona}" not found`, { value: '' }),
       ...b.results.map(r => el('option', `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}${Number(r.Waivered) === 1 ? '' : ' · NO WAIVER'}`,
@@ -1001,7 +1004,7 @@ function renderBulk() {
     const rm = el('button', '✕', { className: 'secondary', title: 'Drop this row' });
     rm.onclick = () => { bulk.splice(i, 1); renderBulk(); };
     const tr = el('tr');
-    tr.append(el('td', bulkDate(b)));
+    tr.append(el('td').appendChild(tick).parentNode, el('td', bulkDate(b)));
     const whoCell = el('td');
     whoCell.append(who, again);
     tr.append(whoCell);
@@ -1011,11 +1014,27 @@ function renderBulk() {
   }));
 }
 
+// These only change the list on screen; nothing reaches the ORK until Add all.
+$id('b-all').onchange = () => { for (const b of bulk) b.picked = $id('b-all').checked; renderBulk(); };
+$id('btn-bulk-drop').onclick = () => {
+  if (!bulk.some(b => b.picked)) return msg('bulk-msg', 'Tick the rows to remove first.');
+  bulk = bulk.filter(b => !b.picked);
+  msg('bulk-msg');
+  renderBulk();
+};
+$id('btn-bulk-clear').onclick = () => {
+  if (bulk.some(b => b.status !== 'Added') && !confirm(`Clear all ${bulk.length} rows and the list box?`)) return;
+  bulk = [];
+  $id('b-text').value = $id('b-file').value = '';
+  msg('bulk-msg');
+  renderBulk();
+};
+
 $id('btn-bulk-submit').onclick = async () => {
   const todo = bulk.filter(b => b.status !== 'Added');
   if (todo.some(b => !b.mundaneId || !b.classId || !(b.credits > 0))) return msg('bulk-msg', 'Every row needs a player, a class and credits. Drop rows you don\'t want.');
-  const btn = $id('btn-bulk-submit');
-  btn.disabled = true;
+  const btns = ['btn-bulk-submit', 'btn-bulk-drop', 'btn-bulk-clear'].map($id);
+  for (const x of btns) x.disabled = true;
   try {
     const target = viewSetup();
     const signedIn = {}; // date: Set of MundaneIds, loaded once per date
@@ -1044,7 +1063,7 @@ $id('btn-bulk-submit').onclick = async () => {
   } catch (err) {
     msg('bulk-msg', 'Bulk add failed: ' + errText(err));
   } finally {
-    btn.disabled = false;
+    for (const x of btns) x.disabled = false;
   }
 };
 
