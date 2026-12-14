@@ -1,7 +1,7 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, canAward, isLadder, isCustomAward, levelChoices, masterAllowed, duplicateOf, titleGroup, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn } = createRequire(import.meta.url)('./match.js');
 
 const night = { EventStart: '2026-12-02 18:30:00', EventEnd: '2026-12-03 00:00:00' };
 assert.deepEqual(occurrenceOn('2026-12-09', night), { EventStart: '2026-12-09 18:30:00', EventEnd: '2026-12-10 00:00:00', Description: '' }, 'ends at midnight: next day kept');
@@ -67,51 +67,6 @@ assert.equal(officerPark([park(12), { Type: 'Kingdom', Id: 27 }], 12), null, 'ki
 assert.equal(officerPark([{ Type: 'admin', Id: 1 }], 12), null, 'admin uses Setup');
 assert.equal(officerPark([{ Type: 'Event', Id: 9 }], 12), null, 'event-only officer uses Setup');
 assert.equal(officerPark([], 12), null, 'no grants uses Setup');
-
-const kp = { 27: [12, '13'] };
-assert.equal(canAward([park(12)], '12', kp), true, 'park officer, own park player');
-assert.equal(canAward([park(12)], 13, kp), false, 'park officer, other park player');
-assert.equal(canAward([{ Type: 'Kingdom', Id: '27' }], 13, kp), true, 'kingdom officer covers kingdom parks');
-assert.equal(canAward([{ Type: 'Kingdom', Id: 27 }], 99, kp), false, 'kingdom officer, out-of-kingdom player');
-assert.equal(canAward([{ Type: 'admin', Id: 0 }], 99, kp), true, 'admin');
-assert.equal(canAward([park(12)], 0, kp), false, 'unknown home park');
-const dragon = { AwardId: 25, KingdomAwardId: 500, IsLadder: 1 };
-const dragon5 = [{ AwardId: 25, KingdomAwardId: 501, Rank: '5', Date: '2025-01-01' }, { AwardId: 25, KingdomAwardId: 500, Rank: 2, Date: '2020-01-01' }];
-assert.deepEqual(levelChoices(dragon5, dragon), [6, 7, 8, 9, 10], 'above highest held, even if earned in another kingdom');
-assert.deepEqual(levelChoices([], dragon).length, 10, 'first time starts at 1');
-assert.deepEqual(levelChoices([{ AwardId: 25, Rank: 10 }], dragon), [], 'at the top');
-assert.deepEqual(levelChoices([{ AwardId: 30, Rank: 10 }], { AwardId: 30, KingdomAwardId: 1, IsLadder: 1 }), [11, 12], 'Zodiac goes to 12');
-const kingdomLadder = { AwardId: null, KingdomAwardId: 7513, IsLadder: 0 };
-assert.equal(isLadder(kingdomLadder), true, 'kingdom ladder reads as non-ladder from the ORK');
-assert.deepEqual(levelChoices([{ AwardId: null, KingdomAwardId: 7067, Rank: 8 }, { AwardId: null, KingdomAwardId: 7513, Rank: 2 }], kingdomLadder), [3, 4, 5, 6, 7, 8, 9, 10], 'kingdom ladders are not mixed up');
-assert.deepEqual(levelChoices([{ AwardId: 94, KingdomAwardId: 6045, Rank: 7 }], { AwardId: 94, KingdomAwardId: 6050 }), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'shared custom base is not the same award');
-
-const masterDragon = { AwardId: 5, KingdomAwardId: 600, IsTitle: 1 };
-assert.equal(masterAllowed(dragon5, masterDragon), false, 'level 5 is not enough');
-assert.equal(masterAllowed([{ AwardId: 25, Rank: 9 }], masterDragon), true, 'level 9 is enough');
-assert.equal(masterAllowed([{ AwardId: 26, Rank: 10 }], masterDragon), false, 'another ladder does not count');
-assert.equal(masterAllowed([{ AwardId: 25, Rank: 10 }, { AwardId: 5, Rank: 0 }], masterDragon), false, 'already a Master');
-assert.equal(masterAllowed([{ AwardId: 27, Rank: 9 }], { AwardId: 12 }), true, 'Warlord follows Warrior');
-assert.equal(masterAllowed([], { AwardId: 12 }), false, 'Warlord needs Warrior');
-assert.equal(masterAllowed([{ AwardId: 30, Rank: 9 }], { AwardId: 8 }), true, 'Master Zodiac needs 9, not 12');
-assert.equal(masterAllowed([], { AwardId: 70 }), true, 'not a Master: always offered');
-
-const sheriff = { AwardId: 40, KingdomAwardId: 700 };
-const sheriffs = [{ AwardId: 40, KingdomAwardId: 700, Date: '2020-02-02' }, { AwardId: 40, KingdomAwardId: 700, Date: '2024-02-02' }];
-assert.equal(duplicateOf(sheriffs, sheriff, 0).Date, '2024-02-02', 'non-ladder: newest earlier award');
-assert.equal(duplicateOf([], sheriff, 0), null, 'nothing held');
-assert.equal(duplicateOf(dragon5, dragon, 6), null, 'ladder: new level is fine');
-assert.equal(duplicateOf(dragon5, dragon, 5).Date, '2025-01-01', 'ladder: same level repeats');
-
-assert.equal(isCustomAward({ KingdomAwardName: 'Custom Title' }), true);
-assert.equal(isCustomAward({ KingdomAwardName: 'Order of the Rose', AwardName: 'Order of the Rose' }), false);
-assert.equal(titleGroup(dragon), '', 'ladder is an award');
-assert.equal(titleGroup({ KingdomAwardName: 'Sheriff', Peerage: 'None', IsTitle: 0 }), '', 'plain award');
-assert.equal(titleGroup({ KingdomAwardName: 'Knight of the Flame', Peerage: 'Knight', IsTitle: 1, TitleClass: 0 }), 'Knighthoods');
-assert.equal(titleGroup({ KingdomAwardName: 'Master Dragon', Peerage: 'Master', IsTitle: 1, TitleClass: 10 }), 'Masterhoods');
-assert.equal(titleGroup({ KingdomAwardName: 'Baron', Peerage: 'None', IsTitle: 1, TitleClass: 50 }), 'Noble Titles');
-assert.equal(titleGroup({ KingdomAwardName: 'Squire', Peerage: 'Squire', IsTitle: 1, TitleClass: 1 }), 'Associate Titles');
-assert.equal(titleGroup({ KingdomAwardName: 'Local Honor', Peerage: 'None', IsTitle: 1, TitleClass: 0 }), 'Other Titles', 'kingdom-marked title stays a title');
 
 assert.equal(sameKingdom({ KingdomId: 27 }, '27'), true);
 assert.equal(sameKingdom({ KingdomId: 10 }, 27), false);
