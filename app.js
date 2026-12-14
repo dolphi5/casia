@@ -212,9 +212,11 @@ async function openSetup() {
 }
 
 // Active parks in the officer's kingdom, by name; keeps a saved park that isn't in the list (closed, or another kingdom).
+const kingdomParks = async () => (await jsork.kingdom.getParks(pm().KingdomId))
+  .filter(p => p.Active === 'Active').sort((a, b) => a.Name.localeCompare(b.Name));
+
 async function loadParks(selectedId, selectedName) {
-  const parks = (await jsork.kingdom.getParks(pm().KingdomId))
-    .filter(p => p.Active === 'Active').sort((a, b) => a.Name.localeCompare(b.Name));
+  const parks = await kingdomParks();
   const opts = parks.map(p => el('option', p.Name, { value: p.ParkId }));
   if (selectedId && !parks.some(p => String(p.ParkId) === String(selectedId))) {
     opts.unshift(el('option', selectedName || 'Park ' + selectedId, { value: selectedId }));
@@ -618,18 +620,24 @@ async function submit(p, c) {
 
 // ---------- new player ----------
 
-$id('btn-new').onclick = () => {
+$id('btn-new').onclick = guard(async () => {
   const w = $id('new-waivered');
   w.hidden = w.disabled = !settings().waiverBypass;
+  // The officer's kingdom only (another kingdom's players aren't ours to make). Defaults to the park day's park, else the officer's.
+  const s = settings(), home = String(s.mode === 'park' ? s.parkId : pm().ParkId);
+  const select = $id('new-form').parkId;
+  const parks = await kingdomParks().catch(() => []);
+  select.replaceChildren(...(parks.length ? parks.map(p => el('option', p.Name, { value: p.ParkId })) : [el('option', 'Your park', { value: pm().ParkId })]));
+  select.value = parks.some(p => String(p.ParkId) === home) ? home : String(pm().ParkId);
   kioskStep('k-new');
-};
+});
 
 $id('new-form').onsubmit = guard(async e => {
   e.preventDefault();
   const f = e.target;
   f.querySelector('button').disabled = true;
   try {
-    // Always created in the PM's own park, so the new player is in the PM's kingdom.
+    // Created in the chosen park, always in the PM's kingdom (the list holds only its parks).
     // Waivered only from the bypass's Yes (signed outside Jotform); otherwise the Jotform check sets it.
     const waivered = settings().waiverBypass && f.waivered.value === '1';
     const userName = f.userName.value.trim(), email = f.email.value.trim();
@@ -643,7 +651,7 @@ $id('new-form').onsubmit = guard(async e => {
     msg('kiosk-msg', 'Creating your ORK account…');
     // No email means no reset email, so the player gets a random password shown on screen.
     const password = email ? '' : newPassword();
-    const res = await ork('Player/CreatePlayer', { Token: jsork.TOKEN, ParkId: pm().ParkId, UserName: userName,
+    const res = await ork('Player/CreatePlayer', { Token: jsork.TOKEN, ParkId: Number(f.parkId.value), UserName: userName,
       GivenName: f.given.value.trim(), Surname: f.surname.value.trim(), Persona: f.persona.value.trim(), Email: email,
       Waivered: waivered ? 1 : 0, IsActive: 1, ...(email ? {} : { Password: password }) }, 'POST');
     if (!ok(res)) throw res;
