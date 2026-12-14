@@ -661,12 +661,13 @@ $id('new-form').onsubmit = guard(async e => {
       id = (found.find(x => x.UserName === userName) || {}).MundaneId;
     }
     if (!id) throw new Error('account created but not found yet — search for your name');
-    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, email + (waivered ? '; Waivered (signed externally)' : ''));
+    // Logs say whether an email was given, never the address: the shared log is stored unencrypted.
+    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, (email ? 'email given' : 'no email') + (waivered ? '; Waivered (signed externally)' : ''));
     let note = `Your ORK username is ${userName} and your password is ${password}. Write it down, then change it at ork.amtgard.com.`;
     if (email) {
       // ORK emails a 24-hour temporary password and a login link. It fails if the ORK's outbound mail is off.
       const reset = await ork('Authorization/ResetPassword', { UserName: userName, Email: email }, 'POST').catch(e => e);
-      addLog('password-email', { MundaneId: id, Persona: f.persona.value.trim() }, ok(reset) ? email : 'Failed: ' + errText(reset));
+      addLog('password-email', { MundaneId: id, Persona: f.persona.value.trim() }, ok(reset) ? 'sent' : 'Failed: ' + errText(reset));
       note = ok(reset) ? `Check ${email} for your ORK login (username ${userName}). It expires in 24 hours.`
         : `We couldn't email your ORK login. Use "Forgot password" at ork.amtgard.com with username ${userName} and ${email}.`;
     }

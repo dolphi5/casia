@@ -16,8 +16,9 @@ if (empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: jo
 
 // One page of submissions, newest first: [rows, how many Jotform sent].
 function jotform_page($key, $offset) {
+  // Key in a header, not the URL, so it stays out of request logs along the way.
   $jf = get_json('https://api.jotform.com/form/' . WAIVER_FORM_ID . '/submissions?' .
-    http_build_query(['apiKey' => $key, 'offset' => $offset, 'limit' => PAGE, 'orderby' => 'created_at']));
+    http_build_query(['offset' => $offset, 'limit' => PAGE, 'orderby' => 'created_at']), [CURLOPT_HTTPHEADER => ['APIKEY: ' . $key]]);
   if (($jf['responseCode'] ?? 0) !== 200) reply(502, ['error' => 'Jotform: ' . ($jf['message'] ?? 'no reply')]);
   $content = $jf['content'] ?? [];
   return [casia_waiver_rows($content), count($content)];
