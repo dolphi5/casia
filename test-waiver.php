@@ -61,6 +61,27 @@ check(casia_link_is_for_event('{"setup":{"mode":"event","eventId":3}}', 3), 'lin
 check(!casia_link_is_for_event('{"setup":{"mode":"event","eventId":33}}', 3) && !casia_link_is_for_event('{"setup":{"mode":"park"}}', 3) && !casia_link_is_for_event('bad', 3), 'link: other events, park days and bad data do not match');
 check(casia_attendance_count(['Status' => ['Status' => 0], 'Attendance' => [[], []]]) === 2, 'attendance: counts rows');
 check(casia_attendance_count(['Status' => ['Status' => 5]]) === 0 && casia_attendance_count(null) === null, 'attendance: no rows is 0, no reply is null');
+// Weekly links: Community Night, Wednesdays 6:30 PM to midnight (Chicago time, set by server_lib.php).
+$w = casia_weekly_from('2026-12-02 18:30:00', '2026-12-03 00:00:00');
+check($w === ['day' => 3, 'start' => '18:30', 'minutes' => 330], 'weekly: Wednesday 18:30 for 5.5 hours');
+check(casia_weekly_text($w) === 'Wednesdays at 6:30 PM', 'weekly: text');
+check(casia_weekly_night($w, strtotime('2026-12-09 18:29:59')) === null, 'weekly: closed just before');
+check(casia_weekly_night($w, strtotime('2026-12-09 18:30:00')) === '2026-12-09', 'weekly: open at the start');
+check(casia_weekly_night($w, strtotime('2026-12-09 23:59:59')) === '2026-12-09', 'weekly: open at 23:59');
+check(casia_weekly_night($w, strtotime('2026-12-10 00:00:00')) === null, 'weekly: closed at midnight');
+check(casia_weekly_night($w, strtotime('2026-12-16 20:00:00')) === '2026-12-16', 'weekly: next week too');
+check(casia_weekly_night($w, strtotime('2026-12-10 20:00:00')) === null, 'weekly: other days closed');
+$late = casia_weekly_from('2026-12-05 22:00:00', '2026-12-06 02:00:00');
+check(casia_weekly_night($late, strtotime('2026-12-13 01:30:00')) === '2026-12-12', 'weekly: past midnight counts for the night it started');
+check(casia_weekly_night(casia_weekly_from('2026-03-01 18:00:00', '2026-03-01 21:00:00'), strtotime('2026-03-08 18:30:00')) === '2026-03-08', 'weekly: same local time after DST starts');
+check(is_string(casia_weekly_from('2026-12-02 18:30:00', '2026-12-02 18:30:00')) && is_string(casia_weekly_from('2026-12-02 18:30:00', '2026-12-04 18:30:00'))
+  && is_string(casia_weekly_from(null, null)), 'weekly: no length, over a day, or no times refused');
+$l = casia_link_from_setup(['mode' => 'event', 'eventId' => 18221, 'detailId' => 9843, 'date' => '2026-12-02', 'credits' => 1, 'label' => 'Polaris Community Night'], 7, 'T',
+  ['start' => '2026-12-02 18:30:00', 'end' => '2026-12-03 00:00:00']);
+check(is_array($l) && $l['expires'] === 0 && $l['weekly'] === $w && $l['paused'] === false, 'link: weekly never expires');
+check(is_string(casia_link_from_setup(['mode' => 'park', 'parkId' => 12, 'date' => '2026-12-02', 'credits' => 1], 7, 'T', ['start' => '2026-12-02 18:30:00', 'end' => '2026-12-02 22:00:00'])), 'link: park days have no weekly link');
+check(!isset(casia_link_from_setup(['mode' => 'park', 'parkId' => 12, 'date' => '2026-12-02', 'credits' => 1], 7, 'T')['weekly']), 'link: ordinary links not weekly');
+
 check(casia_signin_warning(0, 0) === null, 'warning: none without sign-ins');
 check(str_contains(casia_signin_warning(2, 0), '2 in the ORK') && str_contains(casia_signin_warning(0, 1), '1 sign-in link request)') && str_contains(casia_signin_warning(1, 3), '1 in the ORK, 3 sign-in link requests'), 'warning: says what exists');
 echo "ok\n";

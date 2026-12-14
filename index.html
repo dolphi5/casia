@@ -184,6 +184,8 @@
       <h3>Self sign-in links</h3>
       <p>Players open the link on their own phone and ask to be signed in. Nothing reaches the ORK until you load the requests into Bulk add and Add all.</p>
       <button id="btn-link-new">Make a link for the current setup</button>
+      <label class="inline event-only"><input type="checkbox" id="link-weekly"> Weekly: one link that opens every week on this occurrence's day and times
+        <small class="hint">For a recurring night like Community Night. Each week, add that night's date in Setup, pick it above, then Load requests.</small></label>
       <table>
         <thead><tr><th>For</th><th>Open until</th><th>Requests</th><th></th><th></th><th></th></tr></thead>
         <tbody id="l-rows"></tbody>
@@ -237,6 +239,6 @@
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
 <script src="match.js?v=11"></script>
-<script src="app.js?v=52"></script>
+<script src="app.js?v=54"></script>
 </body>
 </html>

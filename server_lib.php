@@ -45,7 +45,12 @@ function casia_db($reconnect = false) {
   $db->exec('CREATE TABLE IF NOT EXISTS casia_link (code CHAR(24) PRIMARY KEY, officer_id INT NOT NULL, expires BIGINT NOT NULL,
     closed TINYINT NOT NULL DEFAULT 0, data TEXT NOT NULL, INDEX (officer_id))' . $table);
   $db->exec('CREATE TABLE IF NOT EXISTS casia_link_request (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, code CHAR(24) NOT NULL,
-    mundane_id INT NOT NULL, data TEXT NOT NULL, UNIQUE (code, mundane_id))' . $table);
+    mundane_id INT NOT NULL, data TEXT NOT NULL, night CHAR(10) NOT NULL DEFAULT \'\', UNIQUE (code, mundane_id, night))' . $table);
+  // Weekly links (added later): one request per player per night ('' for ordinary links), replacing the unnamed (code, mundane_id) key.
+  if (!$db->query("SHOW COLUMNS FROM casia_link_request LIKE 'night'")->fetch()) {
+    $old = $db->query("SHOW INDEX FROM casia_link_request WHERE Non_unique = 0 AND Key_name <> 'PRIMARY'")->fetch()['Key_name'];
+    $db->exec("ALTER TABLE casia_link_request ADD night CHAR(10) NOT NULL DEFAULT '', DROP INDEX `$old`, ADD UNIQUE (code, mundane_id, night)");
+  }
   $db->exec('CREATE TABLE IF NOT EXISTS casia_event (event_id INT PRIMARY KEY, officer_id INT NOT NULL, created_at DATETIME NOT NULL)' . $table);
   // One row: the day's copy of the Jotform waivers (id and names only) for waiver.php.
   $db->exec('CREATE TABLE IF NOT EXISTS casia_waiver_cache (id TINYINT PRIMARY KEY, loaded_on DATE NOT NULL, data MEDIUMTEXT NOT NULL)' . $table);
@@ -157,9 +162,37 @@ function casia_log_entry($e, $userId, $officer, $now) {
   ];
 }
 
+// A weekly link's window, from its template occurrence's ORK times ("YYYY-MM-DD HH:MM:SS"): that weekday and start
+// time every week, for the same length. Returns an error string if unusable.
+function casia_weekly_from($start, $end) {
+  $s = is_string($start) ? strtotime($start) : false;
+  $e = is_string($end) ? strtotime($end) : false;
+  if (!$s) return 'The occurrence has no start time.';
+  $minutes = $e && $e > $s ? intdiv($e - $s, 60) : 0;
+  if ($minutes < 1 || $minutes > 1440) return 'A weekly link needs an occurrence from 1 minute to 24 hours long. Set its end time in the ORK.';
+  return ['day' => (int)date('w', $s), 'start' => date('H:i', $s), 'minutes' => $minutes];
+}
+
+// The night ("YYYY-MM-DD") whose weekly window is open at $now, or null. A window can run past midnight, so yesterday's counts too.
+function casia_weekly_night($w, $now) {
+  foreach ([0, -1] as $back) {
+    $day = date('Y-m-d', strtotime("$back days", $now));
+    if ((int)date('w', strtotime($day)) !== $w['day']) continue;
+    $open = strtotime("$day {$w['start']}");
+    if ($now >= $open && $now < $open + $w['minutes'] * 60) return $day;
+  }
+  return null;
+}
+
+// "Wednesdays at 6:30 PM"
+function casia_weekly_text($w) {
+  return date('l', strtotime("Sunday +{$w['day']} days")) . 's at ' . date('g:i A', strtotime($w['start']));
+}
+
 // A self sign-in link for one setup, as stored by signin.php; returns an error string for a bad setup.
 // Open until the end of the setup day plus one day (park) or three (an event's later days), server time.
-function casia_link_from_setup($s, $userId, $now) {
+// With $weekly (the occurrence's EventStart and EventEnd) it never expires and is open only in its weekly window.
+function casia_link_from_setup($s, $userId, $now, $weekly = null) {
   if (!is_array($s) || !in_array($s['mode'] ?? '', ['park', 'event'], true)) return 'Setup must be a park day or an event.';
   $date = is_string($s['date'] ?? null) ? $s['date'] : '';
   if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) return 'Setup has no valid date.';
@@ -169,14 +202,20 @@ function casia_link_from_setup($s, $userId, $now) {
   $setup = ['mode' => $s['mode'], 'parkId' => (int)($s['parkId'] ?? 0), 'eventId' => (int)($s['eventId'] ?? 0),
     'detailId' => (int)($s['detailId'] ?? 0), 'date' => $date, 'credits' => $credits];
   if ($event ? $setup['detailId'] <= 0 : $setup['parkId'] <= 0) return 'Setup has no ' . ($event ? 'event occurrence.' : 'park.');
+  if ($weekly !== null) {
+    if (!$event) return 'Only an event can have a weekly link.';
+    $weekly = casia_weekly_from($weekly['start'] ?? null, $weekly['end'] ?? null);
+    if (is_string($weekly)) return $weekly;
+  }
   return [
     'officerId' => $userId,
     'created' => $now,
-    'expires' => strtotime($date . ' 23:59:59 +' . ($event ? 3 : 1) . ' days'), // calendar days, so DST changes don't shift it
+    // 0: never (weekly). Otherwise calendar days, so DST changes don't shift it.
+    'expires' => $weekly ? 0 : strtotime($date . ' 23:59:59 +' . ($event ? 3 : 1) . ' days'),
     'label' => mb_substr(trim(is_scalar($s['label'] ?? null) ? (string)$s['label'] : ''), 0, 200),
     'setup' => $setup,
     'closed' => false,
-  ];
+  ] + ($weekly ? ['weekly' => $weekly, 'paused' => false] : []);
 }
 
 // One player's sign-in request from a link, as stored; returns an error string if it isn't usable.

@@ -10,6 +10,8 @@ Kiosk sign-in for Amtgard park days and events. A static page that talks to the 
 
 `signin.php` keeps self sign-in links in the site's MySQL database. Players can only read a link's title and add one request per player (500 per link); everything else needs an officer's ORK session.
 
+A weekly link (Maintenance → Weekly, event setups only) never expires. It takes the setup occurrence's weekday and times, opens only in that window each week (server time, America/Chicago), and stamps each request with that night's date, so one request per player per night. Its maker can Pause and Resume it. To credit a night: Setup → "Add a date to this event" for that night, Save, pick it in Maintenance, then Load requests.
+
 ## Deleting events
 
 The ORK doesn't record which app made an event, so `event.php` keeps the IDs of events this site created in its MySQL database. Setup shows "Delete this event" only for those. If the event has sign-ins (ORK attendance, or requests on any of its links, even closed ones), it deletes nothing and shows a warning. It also refuses an event with more than one occurrence, and the ORK refuses if the officer lacks the grant. Deleting also closes the event's open links.
