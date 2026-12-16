@@ -54,6 +54,9 @@ function casia_db($reconnect = false) {
   $db->exec('CREATE TABLE IF NOT EXISTS casia_event (event_id INT PRIMARY KEY, officer_id INT NOT NULL, created_at DATETIME NOT NULL)' . $table);
   // One row: the day's copy of the Jotform waivers (id and names only) for waiver.php.
   $db->exec('CREATE TABLE IF NOT EXISTS casia_waiver_cache (id TINYINT PRIMARY KEY, loaded_on DATE NOT NULL, data MEDIUMTEXT NOT NULL)' . $table);
+  // Persona-only waiver matches already emailed to the admin (waiver.php), so each player and waiver is sent once.
+  $db->exec('CREATE TABLE IF NOT EXISTS casia_waiver_alert (mundane_id INT NOT NULL, submission_id VARCHAR(32) NOT NULL,
+    sent_at DATETIME NOT NULL, PRIMARY KEY (mundane_id, submission_id))' . $table);
   return $db;
 }
 

@@ -8,11 +8,12 @@ header('Cache-Control: no-store');
 
 const WAIVER_FORM_ID = '223244404626147';
 const PAGE = 1000;
+const ADMIN_EMAIL = 'admin@casia-polaris.com';
 
 $config = casia_config();
 if (empty($config['jotform_key'])) reply(500, ['error' => 'Server not set up: jotform_key is missing from casia-config.php.']);
 
-[$in] = casia_require_officer();
+[$in, $userId] = casia_require_officer();
 
 // The key for the name hashes in the cache (waiver_match.php). Taken from the Jotform key, which is already secret and
 // outside the database, so there is no new setting. A new Jotform key changes it, and the cache's stored fingerprint
@@ -63,4 +64,24 @@ if ($cache && $cache['loaded_on'] === $today && ($stored['key'] ?? '') === $keyP
 }
 
 if ($dirty) $save($today, $rows);
+
+// A persona-only match may be someone else's waiver, so the kiosk leaves the ORK flag alone and the admin is told,
+// once per player and waiver. A failed email is only logged: the player's sign-in still goes through.
+if ($found && !empty($found['personaOnly'])) {
+  $mundaneId = (int)($in['mundaneId'] ?? 0);
+  $first = casia_db()->prepare('INSERT IGNORE INTO casia_waiver_alert (mundane_id, submission_id, sent_at) VALUES (?, ?, ?)');
+  $first->execute([$mundaneId, $found['id'], date('Y-m-d H:i:s')]);
+  if ($first->rowCount() === 1) {
+    $sub = get_json('https://api.jotform.com/submission/' . rawurlencode($found['id']), [CURLOPT_HTTPHEADER => ['APIKEY: ' . $config['jotform_key']]]);
+    $content = ($sub['responseCode'] ?? 0) === 200 ? (array)($sub['content'] ?? []) : [];
+    [$subject, $body] = casia_waiver_alert_mail(str_starts_with($_SERVER['HTTP_HOST'] ?? '', 'test.') ? 'test site' : 'live site', $in,
+      ['amtgard' => casia_waiver_amtgard_name($content), 'date' => $content['created_at'] ?? ''], $mundaneId, $userId, date('Y-m-d H:i:s T'));
+    $sent = mail(ADMIN_EMAIL, mb_encode_mimeheader($subject, 'UTF-8'), $body,
+      ['From' => 'CASIA <' . ADMIN_EMAIL . '>', 'Content-Type' => 'text/plain; charset=UTF-8']);
+    if (!$sent) {
+      error_log('CASIA: waiver alert email failed for mundane ' . $mundaneId);
+      casia_db()->prepare('DELETE FROM casia_waiver_alert WHERE mundane_id = ? AND submission_id = ?')->execute([$mundaneId, $found['id']]); // try again next time
+    }
+  }
+}
 reply(200, ['found' => $found !== null, 'id' => $found['id'] ?? null, 'personaOnly' => !empty($found['personaOnly'])]);

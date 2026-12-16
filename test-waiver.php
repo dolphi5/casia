@@ -26,6 +26,17 @@ $two = casia_waiver_rows([sub('f', [2 => ['text' => "Participant's Printed Name"
 check((casia_find_waiver($two, ['persona' => 'rook', 'surname' => 'Van der Berg'], $K)['id'] ?? null) === 'f', 'surname of several words');
 check(casia_find_waiver($two, ['persona' => 'rook', 'surname' => 'Der'], $K) === null, 'surname must be the whole ending');
 
+$jf = ['answers' => [2 => ['text' => "Participant's Printed Name", 'answer' => 'Sam Smith'], 22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => ' Bayrd  the Bold ']]];
+check(casia_waiver_amtgard_name($jf) === 'Bayrd the Bold' && casia_waiver_amtgard_name([]) === '', 'alert: Amtgard Name as typed');
+[$subj, $body] = casia_waiver_alert_mail('test site', ['persona' => "Bayrd\r\nBcc: x@y", 'given' => 'Kim', 'surname' => ''],
+  ['amtgard' => 'Bayrd the Bold', 'date' => '2026-11-02 19:04:11'], 42, 7, 'T');
+check(!str_contains($subj, "\n") && !str_contains($subj, "\r") && str_starts_with($subj, 'CASIA (test site): waiver matched by persona only - Bayrd'), 'alert: subject on one line');
+check(str_contains($body, 'ORK flag not changed, check and set it by hand') && str_contains($body, 'Amtgard Name: Bayrd the Bold')
+  && str_contains($body, 'Submitted: 2026-11-02 19:04:11') && str_contains($body, 'Route=Player/profile/42') && str_contains($body, 'Route=Player/profile/7'), 'alert: lookup, match and profiles');
+check(!str_contains($body, 'Smith') && !str_contains($body, 'Printed'), 'alert: never the printed name');
+[, $body] = casia_waiver_alert_mail('live site', [], [], 0, 7, 'T');
+check(str_contains($body, 'Mundane ID: (not sent)') && str_contains($body, 'Amtgard Name: (not read)'), 'alert: missing details say so');
+
 check((casia_find_waiver($subs, ['persona' => 'bayrd'], $K)['id'] ?? null) === 'b', 'persona match, case/space-insensitive');
 check((casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'], $K)['id'] ?? null) === 'a', 'printed-name match');
 check(casia_find_waiver($subs, ['persona' => 'Ghost'], $K) === null, 'deleted submissions ignored');
