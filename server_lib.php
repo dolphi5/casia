@@ -97,7 +97,6 @@ function get_json($url, $options = []) {
   if (!is_array($json)) {
     $GLOBALS['casia_last_fail'] = 'HTTP ' . curl_getinfo($ch, CURLINFO_RESPONSE_CODE) . (curl_errno($ch) ? ', ' . curl_error($ch) : '');
   }
-  curl_close($ch);
   return $json;
 }
 
@@ -129,7 +128,7 @@ function casia_require_officer() {
   $kingdomId = (int)(casia_config()['kingdom_id'] ?? 0);
   if ($kingdomId <= 0) reply(500, ['error' => 'Server not set up: kingdom_id is missing from casia-config.php.']);
   $in = json_decode(file_get_contents('php://input'), true);
-  if (!is_array($in) || empty($in['token'])) reply(401, ['error' => 'Not signed in to the ORK.']);
+  if (!is_array($in) || !is_string($in['token'] ?? null) || $in['token'] === '') reply(401, ['error' => 'Not signed in to the ORK.']);
   $me = ork('Authorization/WhoAmI', ['Token' => (string)$in['token']]);
   $userId = (int)($me['UserId'] ?? 0);
   if ($userId <= 0) reply(401, ['error' => 'ORK session not accepted: ' . ($me['Status']['Error'] ?? $me['Status']['Detail'] ?? 'no reply from the ORK (' . $GLOBALS['casia_last_fail'] . ')')]);

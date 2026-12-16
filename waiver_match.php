@@ -30,14 +30,17 @@ function casia_waiver_rows(array $submissions) {
 
 // Returns the first row (from casia_waiver_rows) matching the player (keys persona, given, surname), or null.
 // Personas aren't unique, so a persona match also needs the printed name to end in the player's surname,
-// unless the ORK gave no surname.
+// unless the ORK gave no surname. That persona-only match is marked personaOnly: it may be someone else's waiver,
+// so the kiosk must not set the ORK flag from it.
 function casia_find_waiver(array $rows, array $player) {
   $persona = casia_norm($player['persona'] ?? '');
   $surname = casia_norm($player['surname'] ?? '');
   $mundane = casia_norm(($player['given'] ?? '') . ' ' . ($player['surname'] ?? ''));
   foreach ($rows as $r) {
     if ($mundane !== '' && $r['printed'] === $mundane) return $r;
-    if ($persona !== '' && $r['amtgard'] === $persona && ($surname === '' || str_ends_with(' ' . $r['printed'], ' ' . $surname))) return $r;
+    if ($persona !== '' && $r['amtgard'] === $persona && ($surname === '' || str_ends_with(' ' . $r['printed'], ' ' . $surname))) {
+      return $r + ['personaOnly' => $surname === ''];
+    }
   }
   return null;
 }

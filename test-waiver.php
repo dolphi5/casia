@@ -27,6 +27,9 @@ check((casia_find_waiver($subs, ['persona' => 'élan'])['id'] ?? null) === 'e', 
 check((casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Samuel', 'surname' => 'SMITH'])['id'] ?? null) === 'b', 'persona match with the same surname');
 check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Kim', 'surname' => 'Jones']) === null, 'same persona, other surname: not their waiver');
 check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Mith']) === null, 'surname must be a whole word');
+check(casia_find_waiver($subs, ['persona' => 'bayrd'])['personaOnly'] === true, 'no ORK surname: marked persona-only, so no ORK flag');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Smith'])['personaOnly'] === false, 'surname confirmed: not persona-only');
+check(!isset(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'doe'])['personaOnly']), 'printed-name match is confirmed');
 
 $auths = [['Type' => 'Park', 'Id' => '12'], ['Type' => 'Event', 'Id' => '5']];
 check(casia_kingdom_officer($auths, 27, [11, 12]), 'officer: own kingdom park');

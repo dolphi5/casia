@@ -54,4 +54,4 @@ if ($cache && $cache['loaded_on'] === $today) {
 }
 
 if ($dirty) $save($today, $rows);
-reply(200, ['found' => $found !== null, 'id' => $found['id'] ?? null]);
+reply(200, ['found' => $found !== null, 'id' => $found['id'] ?? null, 'personaOnly' => !empty($found['personaOnly'])]);
