@@ -40,20 +40,9 @@ function casia_waiver_rows(array $submissions, $key) {
   return $rows;
 }
 
-// The Amtgard Name a Jotform submission gave, as typed (not lowercased), for the admin email.
-function casia_waiver_amtgard_name(array $submission) {
-  foreach ($submission['answers'] ?? [] as $a) {
-    if (str_contains(casia_norm($a['text'] ?? ''), 'amtgard name')) {
-      $answer = $a['prettyFormat'] ?? $a['answer'] ?? '';
-      return trim(preg_replace('/\s+/u', ' ', is_array($answer) ? implode(' ', $answer) : (string)$answer));
-    }
-  }
-  return '';
-}
-
-// The admin email for a persona-only match: [subject, body]. Only the waiver's Amtgard Name and date are included,
-// never its printed (legal) name (Mark, 2026-12-15). Line breaks are stripped from the device's text.
-function casia_waiver_alert_mail($site, array $lookup, array $waiver, $mundaneId, $officerId, $now) {
+// The admin email for a persona-only match: [subject, body]. Nothing from the waiver itself: its Amtgard Name is the
+// persona looked up, and its printed (legal) name is never sent (Mark, 2026-12-15). Line breaks are stripped from the device's text.
+function casia_waiver_alert_mail($site, array $lookup, $mundaneId, $officerId, $now) {
   $line = fn($v) => trim(preg_replace('/[\r\n]+/', ' ', is_scalar($v) ? (string)$v : ''));
   $persona = $line($lookup['persona'] ?? '');
   $subject = "CASIA ($site): waiver matched by persona only - " . ($persona === '' ? '(no persona)' : $persona);
@@ -62,14 +51,10 @@ function casia_waiver_alert_mail($site, array $lookup, array $waiver, $mundaneId
     'Matched by persona only (no surname in the ORK); ORK flag not changed, check and set it by hand.',
     '',
     'Lookup (as the kiosk sent it):',
-    '  Persona: ' . $persona,
+    '  Persona: ' . $persona . ' (a waiver has this Amtgard Name)',
     '  First name: ' . $line($lookup['given'] ?? ''),
     '  Surname: ' . $line($lookup['surname'] ?? ''),
     '  When: ' . $now,
-    '',
-    'Matched waiver:',
-    '  Amtgard Name: ' . ($line($waiver['amtgard'] ?? '') ?: '(not read)'),
-    '  Submitted: ' . ($line($waiver['date'] ?? '') ?: '(not read)'),
     '',
     'Player:',
     '  Mundane ID: ' . ($mundaneId > 0 ? $mundaneId : '(not sent)'),

@@ -72,10 +72,8 @@ if ($found && !empty($found['personaOnly'])) {
   $first = casia_db()->prepare('INSERT IGNORE INTO casia_waiver_alert (mundane_id, submission_id, sent_at) VALUES (?, ?, ?)');
   $first->execute([$mundaneId, $found['id'], date('Y-m-d H:i:s')]);
   if ($first->rowCount() === 1) {
-    $sub = get_json('https://api.jotform.com/submission/' . rawurlencode($found['id']), [CURLOPT_HTTPHEADER => ['APIKEY: ' . $config['jotform_key']]]);
-    $content = ($sub['responseCode'] ?? 0) === 200 ? (array)($sub['content'] ?? []) : [];
     [$subject, $body] = casia_waiver_alert_mail(str_starts_with($_SERVER['HTTP_HOST'] ?? '', 'test.') ? 'test site' : 'live site', $in,
-      ['amtgard' => casia_waiver_amtgard_name($content), 'date' => $content['created_at'] ?? ''], $mundaneId, $userId, date('Y-m-d H:i:s T'));
+      $mundaneId, $userId, date('Y-m-d H:i:s T'));
     $sent = mail(ADMIN_EMAIL, mb_encode_mimeheader($subject, 'UTF-8'), $body,
       ['From' => 'CASIA <' . ADMIN_EMAIL . '>', 'Content-Type' => 'text/plain; charset=UTF-8']);
     if (!$sent) {
