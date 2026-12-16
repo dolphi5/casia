@@ -1,7 +1,37 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, parseAwards, isLadder, isCustomAward, nextLevel, findAward, awardCheck, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn } = createRequire(import.meta.url)('./match.js');
+
+assert.deepEqual(parseAwards('Amtgard Name,Award,Level,Note\nKismit, Rose ,3, for feast, and cooking\n\n# x\nBayrd\tSheriff\t\tGate\twork\nLonely'), [
+  { persona: 'Kismit', award: 'Rose', rank: 3, note: 'for feast, and cooking' },
+  { persona: 'Bayrd', award: 'Sheriff', rank: null, note: 'Gate work' },
+  { persona: 'Lonely', award: '', rank: null, note: '' },
+], 'award lines: header skipped, commas or tabs, note keeps its commas, blank level');
+const dragon = { AwardId: 25, KingdomAwardId: 500, IsLadder: 1, KingdomAwardName: 'Order of the Dragon', AwardName: 'Order of the Dragon' };
+const dragon5 = [{ AwardId: 25, KingdomAwardId: 501, Rank: '5' }, { AwardId: 25, KingdomAwardId: 500, Rank: 2 }];
+assert.equal(nextLevel(dragon5, dragon), 6, 'above highest held, even if earned in another kingdom');
+assert.equal(nextLevel([], dragon), 1);
+assert.equal(nextLevel([{ AwardId: 25, Rank: 10 }], dragon), null, 'at the top');
+assert.equal(nextLevel([{ AwardId: 30, Rank: 10 }], { AwardId: 30, KingdomAwardId: 1, IsLadder: 1 }), 11, 'Zodiac goes to 12');
+assert.equal(nextLevel([{ AwardId: 94, KingdomAwardId: 6045, Rank: 7 }], { AwardId: 94, KingdomAwardId: 6050 }), 1, 'shared custom base is not the same award');
+assert.equal(isLadder({ AwardId: null, KingdomAwardId: 7513, IsLadder: 0 }), true, 'kingdom ladder reads as non-ladder from the ORK');
+assert.equal(isCustomAward({ KingdomAwardName: 'Custom Title' }), true);
+assert.equal(awardCheck(dragon5, dragon, 6), '', 'next level: nothing to note');
+assert.equal(awardCheck(dragon5, dragon, 8), 'Has level 5; next is 6.', 'skips levels');
+assert.equal(awardCheck(dragon5, dragon, 5), 'Has level 5; next is 6.', 'already has it');
+assert.equal(awardCheck([], dragon, 2), 'Has none yet; next is 1.');
+assert.equal(awardCheck([{ AwardId: 25, Rank: 10 }], dragon, 10), 'Has level 10; already at the top.');
+assert.equal(awardCheck(null, dragon, 3), 'Could not read their awards: level not checked.');
+assert.equal(awardCheck([], { AwardId: 40, KingdomAwardId: 700 }, 2), 'Not a ladder award: level is ignored.');
+assert.equal(awardCheck([], { AwardId: 40, KingdomAwardId: 700 }, null), '');
+const rose = { KingdomAwardId: 9, KingdomAwardName: 'Polaris Rose', AwardName: 'Order of the Rose' };
+const awardList = [dragon, rose, { KingdomAwardId: 10, KingdomAwardName: 'Sheriff', AwardName: 'Sheriff' }];
+assert.equal(findAward(awardList, 'dragon'), dragon, '"Order of the" optional');
+assert.equal(findAward(awardList, 'Order of the  Rose'), rose, 'base name when no kingdom name fits');
+assert.equal(findAward(awardList, 'polaris rose'), rose, 'kingdom name');
+assert.equal(findAward(awardList, 'Lion'), null);
+assert.equal(findAward(awardList, ''), null);
 
 const night = { EventStart: '2026-12-02 18:30:00', EventEnd: '2026-12-03 00:00:00' };
 assert.deepEqual(occurrenceOn('2026-12-09', night), { EventStart: '2026-12-09 18:30:00', EventEnd: '2026-12-10 00:00:00', Description: '' }, 'ends at midnight: next day kept');

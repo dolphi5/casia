@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CASIA — Amtgard Sign In</title>
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 <header>
@@ -35,6 +35,7 @@
     <nav class="blades screens" aria-label="Screens">
       <button type="button" data-screen="setup" aria-current="page">Setup</button>
       <button type="button" data-screen="maint">Maintenance</button>
+      <button type="button" data-screen="awards">Awards</button>
       <button type="button" data-screen="kiosk">Kiosk</button>
     </nav>
     <form id="setup-form">
@@ -161,6 +162,7 @@
     <nav class="blades screens" aria-label="Screens">
       <button type="button" data-screen="setup">Setup</button>
       <button type="button" data-screen="maint" aria-current="page">Maintenance</button>
+      <button type="button" data-screen="awards">Awards</button>
       <button type="button" data-screen="kiosk">Kiosk</button>
     </nav>
     <label class="event-only">Occurrence <select id="m-detail"></select></label>
@@ -226,6 +228,32 @@
     </table>
     </div>
   </section>
+
+  <section id="awards" hidden>
+    <nav class="blades screens" aria-label="Screens">
+      <button type="button" data-screen="setup">Setup</button>
+      <button type="button" data-screen="maint">Maintenance</button>
+      <button type="button" data-screen="awards" aria-current="page">Awards</button>
+      <button type="button" data-screen="kiosk">Kiosk</button>
+    </nav>
+    <p>Bulk add awards, separate from the park day or event in Setup. One award per line: <code>Amtgard Name, Award, Level, Note</code>, split by commas or tabs. Level and Note can be blank.</p>
+    <label>Date <input id="aw-date" type="date"></label>
+    <label>Given by <span id="aw-givenby"></span></label>
+    <label>Given at <select id="aw-at"></select></label>
+    <label>List <textarea id="aw-text" rows="6" placeholder="Kismit, Order of the Rose, 3, For running feast"></textarea></label>
+    <label>…or load a .csv / .txt file <input id="aw-file" type="file" accept=".csv,.txt,text/plain"></label>
+    <button id="btn-aw-check">Check list</button>
+    <table id="aw-table" hidden>
+      <thead><tr><th><input type="checkbox" id="aw-all" title="Select all" aria-label="Select all"></th><th>Player</th><th>Award</th><th>Level</th><th>Note</th><th>Check</th><th>Status</th><th></th></tr></thead>
+      <tbody id="aw-rows"></tbody>
+    </table>
+    <div id="aw-actions" hidden>
+      <button id="btn-aw-submit">Add all to ORK</button>
+      <button type="button" id="btn-aw-drop" class="secondary">Remove selected</button>
+      <button type="button" id="btn-aw-clear" class="secondary">Clear all</button>
+    </div>
+    <p class="msg" id="aw-msg"></p>
+  </section>
 </main>
 
 <dialog id="auth">
@@ -239,7 +267,7 @@
 
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
-<script src="match.js?v=11"></script>
-<script src="app.js?v=61"></script>
+<script src="match.js?v=12"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>
