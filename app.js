@@ -1,7 +1,7 @@
 /* global $, jsork, CasiaMatch */
 'use strict';
 
-const VERSION = '1.4'; // bump on each release
+const VERSION = '1.5'; // bump on each release
 for (const v of document.querySelectorAll('.app-version')) v.textContent = VERSION;
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
