@@ -1,7 +1,7 @@
 /* global $, jsork, CasiaMatch */
 'use strict';
 
-const VERSION = '1.4'; // bump on each release
+const VERSION = '1.5'; // bump on each release
 for (const v of document.querySelectorAll('.app-version')) v.textContent = VERSION;
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
@@ -565,7 +565,10 @@ async function checkWaiver(p, afterForm) {
     if (afterForm) msg('kiosk-msg', 'We can\'t see your waiver yet. Make sure you pressed Submit on the form, wait a few seconds, and try again.');
     return;
   }
-  if (CasiaMatch.sameKingdom(p, pm().KingdomId)) {
+  if (found.personaOnly) {
+    // The ORK has no surname to confirm it, and personas aren't unique, so this may be someone else's waiver.
+    addLog('waiver-unconfirmed', p, `jotform ${found.id} matched by persona only (no surname in the ORK); ORK flag not changed, check and set it by hand`);
+  } else if (CasiaMatch.sameKingdom(p, pm().KingdomId)) {
     const res = await ork('Player/UpdatePlayer', { Token: jsork.TOKEN, MundaneId: p.MundaneId, Active: Number(p.Active) ? 1 : 0, Waivered: 1 }, 'POST');
     if (!ok(res)) throw res;
     addLog('waiver-set', p, 'jotform ' + found.id);
@@ -661,12 +664,13 @@ $id('new-form').onsubmit = guard(async e => {
       id = (found.find(x => x.UserName === userName) || {}).MundaneId;
     }
     if (!id) throw new Error('account created but not found yet — search for your name');
-    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, email + (waivered ? '; Waivered (signed externally)' : ''));
+    // Logs say whether an email was given, never the address: the shared log is stored unencrypted.
+    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, (email ? 'email given' : 'no email') + (waivered ? '; Waivered (signed externally)' : ''));
     let note = `Your ORK username is ${userName} and your password is ${password}. Write it down, then change it at ork.amtgard.com.`;
     if (email) {
       // ORK emails a 24-hour temporary password and a login link. It fails if the ORK's outbound mail is off.
       const reset = await ork('Authorization/ResetPassword', { UserName: userName, Email: email }, 'POST').catch(e => e);
-      addLog('password-email', { MundaneId: id, Persona: f.persona.value.trim() }, ok(reset) ? email : 'Failed: ' + errText(reset));
+      addLog('password-email', { MundaneId: id, Persona: f.persona.value.trim() }, ok(reset) ? 'sent' : 'Failed: ' + errText(reset));
       note = ok(reset) ? `Check ${email} for your ORK login (username ${userName}). It expires in 24 hours.`
         : `We couldn't email your ORK login. Use "Forgot password" at ork.amtgard.com with username ${userName} and ${email}.`;
     }
@@ -1282,8 +1286,10 @@ async function loadRequests(l) {
     bulk = [];
     for (const [i, q] of requests.entries()) {
       msg('link-msg', `Checking ${i + 1} of ${requests.length}…`);
-      // The ORK record, not the phone's word, supplies the name and waiver flag shown in the table.
-      const p = await jsork.player.getInfo(q.mundaneId).catch(() => null);
+      // The ORK record, not the phone's word, supplies the name, park and waiver flag shown in the table. The search
+      // gives the park and kingdom names like a typed row; GetPlayer, for a player renamed since, has no park name.
+      const hit = await lookupPlayer(q.persona).then(f => f.results.find(r => Number(r.MundaneId) === Number(q.mundaneId)), () => null);
+      const p = hit || await jsork.player.getInfo(q.mundaneId).catch(() => null);
       bulk.push({
         line: { persona: q.persona, className: q.className },
         results: p && p.Persona ? [{ ...p, MundaneId: q.mundaneId }] : [],

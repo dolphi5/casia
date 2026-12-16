@@ -13,23 +13,39 @@ $subs = [
             22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => ' Bayrd ']]),
   sub('c', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Ghost']], 'DELETED'),
   sub('d', [17 => ['text' => "Parent/Guardian's Printed Name", 'answer' => 'Pat Parent']]),
-  sub('e', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Élan'],
-            30 => ['text' => 'Ork Profile', 'answer' => ' https://ork.amtgard.com/orkui/index.php?Route=Player/index/42 ']]),
+  sub('e', [22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Élan']]),
 ];
-$subs = casia_waiver_rows($subs);
-check(count($subs) === 4 && $subs['b']['amtgard'] === 'bayrd' && $subs['a']['printed'] === 'jane doe', 'rows: trimmed to id and names, deleted dropped');
-check($subs['e']['ork'] === 'https://ork.amtgard.com/orkui/index.php?Route=Player/index/42' && $subs['e']['orkQid'] === '30' && $subs['a']['ork'] === '', 'rows: ORK link kept as typed, with its question id');
-check(casia_ork_qid($subs) === '30' && casia_ork_qid([]) === '', 'ORK question id from any row that has it');
+$K = 'test-key';
+$raw = $subs;
+$subs = casia_waiver_rows($subs, $K);
+check(count($subs) === 4 && isset($subs['a'], $subs['b'], $subs['d'], $subs['e']), 'rows: keyed by id, deleted dropped');
+$stored = json_encode(array_values($subs));
+foreach (['bayrd', 'sam', 'smith', 'jane', 'doe', 'pat', 'parent', 'lan'] as $name) check(!str_contains(strtolower($stored), $name), "cache holds no readable name: $name");
+check(casia_find_waiver(casia_waiver_rows($raw, 'other-key'), ['persona' => 'bayrd'], $K) === null, 'rows hashed with another key never match');
+$two = casia_waiver_rows([sub('f', [2 => ['text' => "Participant's Printed Name", 'answer' => 'Ana van der Berg'], 22 => ['text' => 'Amtgard Name (or "NONE")', 'answer' => 'Rook']])], $K);
+check((casia_find_waiver($two, ['persona' => 'rook', 'surname' => 'Van der Berg'], $K)['id'] ?? null) === 'f', 'surname of several words');
+check(casia_find_waiver($two, ['persona' => 'rook', 'surname' => 'Der'], $K) === null, 'surname must be the whole ending');
 
-check((casia_find_waiver($subs, ['persona' => 'bayrd'])['id'] ?? null) === 'b', 'persona match, case/space-insensitive');
-check((casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'])['id'] ?? null) === 'a', 'printed-name match');
-check(casia_find_waiver($subs, ['persona' => 'Ghost']) === null, 'deleted submissions ignored');
-check(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'Pat', 'surname' => 'Parent']) === null, 'guardian name is not the participant');
-check(casia_find_waiver($subs, ['persona' => '', 'given' => '', 'surname' => '']) === null, 'blank player never matches');
-check((casia_find_waiver($subs, ['persona' => 'élan'])['id'] ?? null) === 'e', 'non-ASCII lowercase');
-check((casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Samuel', 'surname' => 'SMITH'])['id'] ?? null) === 'b', 'persona match with the same surname');
-check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Kim', 'surname' => 'Jones']) === null, 'same persona, other surname: not their waiver');
-check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Mith']) === null, 'surname must be a whole word');
+[$subj, $body] = casia_waiver_alert_mail('test site', ['persona' => "Bayrd\r\nBcc: x@y", 'given' => 'Kim', 'surname' => ''], 42, 7, 'T');
+check(!str_contains($subj, "\n") && !str_contains($subj, "\r") && str_starts_with($subj, 'CASIA (test site): waiver matched by persona only - Bayrd'), 'alert: subject on one line');
+check(str_contains($body, 'ORK flag not changed, check and set it by hand') && str_contains($body, 'a waiver has this Amtgard Name')
+  && str_contains($body, 'Route=Player/profile/42') && str_contains($body, 'Route=Player/profile/7'), 'alert: lookup and profiles');
+check(!str_contains($body, 'Kim') && !str_contains($body, 'Surname') && !str_contains($body, 'First name'), 'alert: no mundane names');
+[, $body] = casia_waiver_alert_mail('live site', [], 0, 7, 'T');
+check(str_contains($body, 'ORK profile: (not sent)') && str_contains($body, 'Persona:  (a waiver'), 'alert: missing details say so');
+
+check((casia_find_waiver($subs, ['persona' => 'bayrd'], $K)['id'] ?? null) === 'b', 'persona match, case/space-insensitive');
+check((casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'], $K)['id'] ?? null) === 'a', 'printed-name match');
+check(casia_find_waiver($subs, ['persona' => 'Ghost'], $K) === null, 'deleted submissions ignored');
+check(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'Pat', 'surname' => 'Parent'], $K) === null, 'guardian name is not the participant');
+check(casia_find_waiver($subs, ['persona' => '', 'given' => '', 'surname' => ''], $K) === null, 'blank player never matches');
+check((casia_find_waiver($subs, ['persona' => 'élan'], $K)['id'] ?? null) === 'e', 'non-ASCII lowercase');
+check((casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Samuel', 'surname' => 'SMITH'], $K)['id'] ?? null) === 'b', 'persona match with the same surname');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'given' => 'Kim', 'surname' => 'Jones'], $K) === null, 'same persona, other surname: not their waiver');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Mith'], $K) === null, 'surname must be a whole word');
+check(casia_find_waiver($subs, ['persona' => 'bayrd'], $K)['personaOnly'] === true, 'no ORK surname: marked persona-only, so no ORK flag');
+check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Smith'], $K)['personaOnly'] === false, 'surname confirmed: not persona-only');
+check(!isset(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'doe'], $K)['personaOnly']), 'printed-name match is confirmed');
 
 $auths = [['Type' => 'Park', 'Id' => '12'], ['Type' => 'Event', 'Id' => '5']];
 check(casia_kingdom_officer($auths, 27, [11, 12]), 'officer: own kingdom park');
