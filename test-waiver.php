@@ -29,9 +29,10 @@ check(casia_find_waiver($two, ['persona' => 'rook', 'surname' => 'Der'], $K) ===
 [$subj, $body] = casia_waiver_alert_mail('test site', ['persona' => "Bayrd\r\nBcc: x@y", 'given' => 'Kim', 'surname' => ''], 42, 7, 'T');
 check(!str_contains($subj, "\n") && !str_contains($subj, "\r") && str_starts_with($subj, 'CASIA (test site): waiver matched by persona only - Bayrd'), 'alert: subject on one line');
 check(str_contains($body, 'ORK flag not changed, check and set it by hand') && str_contains($body, 'a waiver has this Amtgard Name')
-  && str_contains($body, 'First name: Kim') && str_contains($body, 'Route=Player/profile/42') && str_contains($body, 'Route=Player/profile/7'), 'alert: lookup and profiles');
+  && str_contains($body, 'Route=Player/profile/42') && str_contains($body, 'Route=Player/profile/7'), 'alert: lookup and profiles');
+check(!str_contains($body, 'Kim') && !str_contains($body, 'Surname') && !str_contains($body, 'First name'), 'alert: no mundane names');
 [, $body] = casia_waiver_alert_mail('live site', [], 0, 7, 'T');
-check(str_contains($body, 'Mundane ID: (not sent)') && str_contains($body, 'Persona:  (a waiver'), 'alert: missing details say so');
+check(str_contains($body, 'ORK profile: (not sent)') && str_contains($body, 'Persona:  (a waiver'), 'alert: missing details say so');
 
 check((casia_find_waiver($subs, ['persona' => 'bayrd'], $K)['id'] ?? null) === 'b', 'persona match, case/space-insensitive');
 check((casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'], $K)['id'] ?? null) === 'a', 'printed-name match');

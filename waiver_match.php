@@ -41,7 +41,7 @@ function casia_waiver_rows(array $submissions, $key) {
 }
 
 // The admin email for a persona-only match: [subject, body]. Nothing from the waiver itself: its Amtgard Name is the
-// persona looked up, and its printed (legal) name is never sent (Mark, 2026-12-15). Line breaks are stripped from the device's text.
+// persona looked up, and its printed (legal) name is never sent. No mundane names at all, from the ORK either (Mark, 2026-12-15). Line breaks are stripped from the device's text.
 function casia_waiver_alert_mail($site, array $lookup, $mundaneId, $officerId, $now) {
   $line = fn($v) => trim(preg_replace('/[\r\n]+/', ' ', is_scalar($v) ? (string)$v : ''));
   $persona = $line($lookup['persona'] ?? '');
@@ -52,12 +52,9 @@ function casia_waiver_alert_mail($site, array $lookup, $mundaneId, $officerId, $
     '',
     'Lookup (as the kiosk sent it):',
     '  Persona: ' . $persona . ' (a waiver has this Amtgard Name)',
-    '  First name: ' . $line($lookup['given'] ?? ''),
-    '  Surname: ' . $line($lookup['surname'] ?? ''),
     '  When: ' . $now,
     '',
     'Player:',
-    '  Mundane ID: ' . ($mundaneId > 0 ? $mundaneId : '(not sent)'),
     '  ORK profile: ' . $profile($mundaneId),
     '',
     'Officer at the kiosk:',
