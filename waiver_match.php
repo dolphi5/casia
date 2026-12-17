@@ -81,3 +81,29 @@ function casia_find_waiver(array $rows, array $player, $key) {
   }
   return null;
 }
+
+// Offline mode's download: the same rule for a whole roster at once, indexed so thousands of players don't each scan
+// every waiver. Returns [mundaneId => 'ok' | 'unconfirmed'] (unconfirmed: persona-only), only for players with a waiver.
+function casia_find_waivers(array $rows, array $players, $key) {
+  $printed = $amtgard = [];
+  foreach ($rows as $r) {
+    if ($r['printed'] !== '') $printed[$r['printed']] ??= $r;
+    if ($r['amtgard'] !== '') $amtgard[$r['amtgard']][] = $r;
+  }
+  $found = [];
+  foreach ($players as $p) {
+    if (!is_array($p) || (int)($p['mundaneId'] ?? 0) <= 0) continue;
+    $hit = null;
+    $mundane = casia_name_hash(casia_norm(($p['given'] ?? '') . ' ' . ($p['surname'] ?? '')), $key);
+    if ($mundane !== '' && isset($printed[$mundane])) $hit = 'ok';
+    else {
+      $surname = casia_name_hash(casia_norm($p['surname'] ?? ''), $key);
+      foreach ($amtgard[casia_name_hash(casia_norm($p['persona'] ?? ''), $key)] ?? [] as $r) {
+        if ($surname === '') { $hit = 'unconfirmed'; break; }
+        if (in_array($surname, $r['ends'] ?? [], true)) { $hit = 'ok'; break; }
+      }
+    }
+    if ($hit) $found[(int)$p['mundaneId']] = $hit;
+  }
+  return $found;
+}

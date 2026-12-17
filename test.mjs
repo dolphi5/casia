@@ -1,7 +1,7 @@
 // Run: node test.mjs   (waiver matching: php test-waiver.php)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, parseAwards, isLadder, isCustomAward, nextLevel, findAward, awardCheck, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn } = createRequire(import.meta.url)('./match.js');
+const { sameKingdom, officerPark, parseBulk, exactPlayer, searchOffline, rankPlayers, bestPlayer, findClass, parseAwards, isLadder, isCustomAward, nextLevel, findAward, awardCheck, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn } = createRequire(import.meta.url)('./match.js');
 
 assert.deepEqual(parseAwards('Amtgard Name,Award,Level,Note\nKismit, Rose ,3, for feast, and cooking\n\n# x\nBayrd\tSheriff\t\tGate\twork\nLonely'), [
   { persona: 'Kismit', award: 'Rose', rank: 3, note: 'for feast, and cooking' },
@@ -116,4 +116,9 @@ assert.equal(carriesSecret('call=SearchService%2FPlayer&type=All&Token=t'), true
 assert.equal(carriesSecret('call=Park%2FGetParkShortInfo&request%5BParkId%5D=1'), false, 'plain read stays GET');
 assert.equal(carriesSecret('call=X&search=request%5BToken%5D%3D'), false, 'text that merely mentions Token');
 assert.equal(carriesSecret(undefined), false);
+
+const roster = [{ Persona: 'Sir Kismit' }, { Persona: 'kismit' }, { Persona: 'Bayrd' }, { Persona: null }, { Persona: 'Kis Ma' }];
+assert.deepEqual(searchOffline(roster, ' KIS ').map(r => r.Persona), ['Kis Ma', 'kismit', 'Sir Kismit'], 'offline search: starts-with first, any case');
+assert.deepEqual(searchOffline(roster, ''), [], 'offline search: blank finds no one');
+assert.equal(searchOffline(Array.from({ length: 50 }, () => ({ Persona: 'Ana' })), 'an').length, 30, 'offline search: capped');
 console.log('ok');

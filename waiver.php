@@ -31,6 +31,17 @@ function jotform_page($key, $offset, $hashKey) {
   return [casia_waiver_rows($content, $hashKey), count($content)];
 }
 
+// Every submission, about 4 calls.
+function jotform_all($key, $hashKey) {
+  $rows = [];
+  for ($offset = 0; $offset < 20 * PAGE; $offset += PAGE) { // the cap only stops a runaway loop
+    [$page, $sent] = jotform_page($key, $offset, $hashKey);
+    $rows += $page;
+    if ($sent < PAGE) break;
+  }
+  return $rows;
+}
+
 // Jotform's API has no documented name search, so all submissions are read once a day (about 4 calls) and kept here.
 // A miss re-reads the newest page, which catches a waiver signed since, such as the one the kiosk just showed.
 // Row 2 holds hashed names. Row 1 was the old cache of readable names, so it is deleted.
@@ -43,7 +54,23 @@ $cache = $db->query('SELECT loaded_on, data FROM casia_waiver_cache WHERE id = 2
 $stored = $cache ? (json_decode($cache['data'], true) ?: []) : [];
 
 $dirty = false;
-if ($cache && $cache['loaded_on'] === $today && ($stored['key'] ?? '') === $keyPrint) {
+$fresh = $cache && $cache['loaded_on'] === $today && ($stored['key'] ?? '') === $keyPrint;
+
+// Offline mode's download: {players: [{mundaneId, persona, given, surname}]} → {found: {mundaneId: 'ok' | 'unconfirmed'}}.
+// No alert email here: a persona-only match is checked again, with the email, when the device uploads.
+if (is_array($in['players'] ?? null)) {
+  if (count($in['players']) > 50000) reply(400, ['error' => 'Too many players.']);
+  if ($fresh) {
+    [$new] = jotform_page($config['jotform_key'], 0, $hashKey); // waivers signed since this morning
+    $rows = $new + array_column($stored['rows'] ?? [], null, 'id');
+  } else {
+    $rows = jotform_all($config['jotform_key'], $hashKey);
+  }
+  $save($today, $rows);
+  reply(200, ['found' => (object)casia_find_waivers($rows, $in['players'], $hashKey)]);
+}
+
+if ($fresh) {
   $rows = array_column($stored['rows'] ?? [], null, 'id');
   $found = casia_find_waiver($rows, $in, $hashKey);
   if (!$found) {
@@ -53,12 +80,7 @@ if ($cache && $cache['loaded_on'] === $today && ($stored['key'] ?? '') === $keyP
     $dirty = true;
   }
 } else {
-  $rows = [];
-  for ($offset = 0; $offset < 20 * PAGE; $offset += PAGE) { // the cap only stops a runaway loop
-    [$page, $sent] = jotform_page($config['jotform_key'], $offset, $hashKey);
-    $rows += $page;
-    if ($sent < PAGE) break;
-  }
+  $rows = jotform_all($config['jotform_key'], $hashKey);
   $found = casia_find_waiver($rows, $in, $hashKey);
   $dirty = true;
 }

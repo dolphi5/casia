@@ -63,7 +63,15 @@
     return top && !tied ? top : null;
   }
 
-  const findClass = (classes, name) => classes.find(c => norm(c.ClassName) === norm(name)) || null;
+  // Offline kiosk search of the downloaded roster: personas containing the typed text, those starting with it first. 30 at most.
+  function searchOffline(players, term) {
+    const t = norm(term);
+    if (!t) return [];
+    const at = r => norm(r.Persona).indexOf(t);
+    return players.filter(r => at(r) >= 0).sort((x, y) => (at(x) > 0) - (at(y) > 0) || norm(x.Persona).localeCompare(norm(y.Persona))).slice(0, 30);
+  }
+
+  const findClass =(classes, name) => classes.find(c => norm(c.ClassName) === norm(name)) || null;
 
   // Bulk award text: "Amtgard Name, Award, Level, Note" per line, by tabs if the line has any, else commas.
   // Everything after the third separator is the note, so a note may contain commas. A header row is skipped.
@@ -151,7 +159,7 @@
       EventStart: date + start.slice(10), EventEnd: day(date, span) + end.slice(10) };
   }
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, parseAwards, isLadder, isCustomAward, nextLevel, findAward, awardCheck, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn };
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, searchOffline, rankPlayers, bestPlayer, findClass, parseAwards, isLadder, isCustomAward, nextLevel, findAward, awardCheck, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);

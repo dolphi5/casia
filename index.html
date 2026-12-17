@@ -67,6 +67,8 @@
       <label>Device name <input name="deviceName" maxlength="100" placeholder="Optional, e.g. Front table tablet"></label>
       <label class="inline"><input type="checkbox" name="waiverBypass"> Bypass the Jotform waiver check
         <small class="hint">For when Jotform is down. Sign-in still checks the ORK waiver flag and logs anyone without it.</small></label>
+      <label class="inline"><input type="checkbox" name="offline"> Offline mode: no internet at the site
+        <small class="hint" id="offline-status">Saving downloads the kingdom's players, classes and waiver status to this device. Sign-ins are kept here until you load them in Maintenance with internet. Leaving the kiosk needs internet.</small></label>
       <button>Save</button>
     </form>
     <p class="msg" id="setup-msg"></p>
@@ -194,6 +196,12 @@
         <tbody id="l-rows"></tbody>
       </table>
       <p class="msg" id="link-msg"></p>
+      <div id="offline-box" hidden>
+        <h3>Offline sign-ins on this device</h3>
+        <p id="o-count"></p>
+        <button id="btn-offline-load">Load into Bulk add</button>
+        <button type="button" id="btn-offline-discard" class="secondary">Discard all</button>
+      </div>
       <h3>Bulk add</h3>
       <p>Adds to the date or occurrence picked at the top of this page. One player per line: <code>Persona,Class</code> or <code>Persona,Class,Credits</code>. Rows pasted from the Google Sheet also work and go to the date on each row.</p>
       <label>List <textarea id="b-text" rows="6" placeholder="Kismit,Healer"></textarea></label>
@@ -267,7 +275,7 @@
 
 <script src="vendor/jquery.js"></script>
 <script src="vendor/jsork.js?v=3"></script>
-<script src="match.js?v=12"></script>
-<script src="app.js?v=63"></script>
+<script src="match.js?v=13"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>
