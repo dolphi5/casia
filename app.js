@@ -1,7 +1,7 @@
 /* global $, jsork, CasiaMatch */
 'use strict';
 
-const VERSION = '1.5'; // bump on each release
+const VERSION = '1.6'; // bump on each release
 for (const v of document.querySelectorAll('.app-version')) v.textContent = VERSION;
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
@@ -184,8 +184,8 @@ async function confirmPm() {
 const setupForm = $id('setup-form');
 let setupDirty = false; // edited since Setup opened or was saved
 setupForm.oninput = () => { setupDirty = true; msg('setup-msg'); };
-// Maintenance and Kiosk need a saved setup.
-const enableSetupTabs = () => { for (const b of document.querySelectorAll('#setup .screens button:not([aria-current])')) b.disabled = !settings(); };
+// Maintenance and Kiosk need a saved setup; Awards does not.
+const enableSetupTabs = () => { for (const b of document.querySelectorAll('#setup .screens button:not([aria-current]):not([data-screen=awards])')) b.disabled = !settings(); };
 
 async function openSetup() {
   show('setup');
@@ -687,7 +687,7 @@ document.querySelector('.menu h1 button').onclick = async () => {
   if (!$id('kiosk').hidden && await confirmPm()) openMaint();
 };
 // Setup / Maintenance / Kiosk tabs shown on both officer screens.
-const screens = { setup: openSetup, maint: openMaint, kiosk: startKiosk };
+const screens = { setup: openSetup, maint: openMaint, awards: openAwards, kiosk: startKiosk };
 for (const b of document.querySelectorAll('.screens button[data-screen]')) b.onclick = () => {
   if (b.hasAttribute('aria-current')) return; // already here; a reload would drop unsaved edits
   if (!$id('setup').hidden && setupDirty && !confirm('Discard unsaved setup changes?')) return;
@@ -1128,6 +1128,215 @@ $id('btn-s-log-csv').onclick = async () => {
     downloadCsv('casia-all-devices-log', ['When', 'Device', 'Officer', 'Officer ID', 'What', 'Persona', 'Mundane ID', 'Detail', 'Device clock'],
       d.entries.map(l => [new Date(l.at).toLocaleString(), l.device, l.officer, l.officer_id, l.type, l.persona, l.mundane_id, l.detail, l.device_at]));
   } catch (err) { msg('s-log-msg', 'Could not download the shared log: ' + errText(err)); }
+};
+
+// ---------- bulk awards ----------
+// Its own Date, Given by and Given at, so nothing here depends on Setup's park day or event.
+
+let awardList = null;        // the kingdom's awards, minus Custom Award/Title (those need a typed name, entered in the ORK)
+let awRows = [];             // { line, results, mundaneId, awardId, rank, note, held, status, picked }; held: undefined while reading, null if unreadable
+let givenByPicker = null;
+const heldCache = new Map(); // MundaneId → promise of their ORK awards, or null if they couldn't be read
+const chosenAward = b => (awardList || []).find(w => String(w.KingdomAwardId) === b.awardId) || null;
+
+async function openAwards() {
+  show('awards');
+  // Like Setup: Maintenance and Kiosk need a saved setup.
+  for (const b of document.querySelectorAll('#awards .screens button[data-screen=maint], #awards .screens button[data-screen=kiosk]')) b.disabled = !settings();
+  if (!$id('aw-date').value) $id('aw-date').value = today();
+  if (!givenByPicker) $id('aw-givenby').append(givenByPicker = playerPicker(JSON.parse(localStorage.getItem('casia.givenBy') || 'null')));
+  msg('aw-msg', 'Loading awards and parks…');
+  try {
+    if (!$id('aw-at').options.length) {
+      const parks = await kingdomParks();
+      $id('aw-at').replaceChildren(el('option', '— choose —', { value: '' }), el('option', 'The kingdom', { value: 'k' }),
+        ...parks.map(p => el('option', p.Name, { value: String(p.ParkId) })));
+      $id('aw-at').value = localStorage.getItem('casia.givenAt') || '';
+    }
+    if (!awardList) {
+      const d = await ork('Kingdom/GetAwardList', { KingdomId: pm().KingdomId, OfficerRole: 'Awards' });
+      if (!ok(d)) throw d;
+      awardList = Object.values(d.Awards || {}).filter(w => !CasiaMatch.isCustomAward(w))
+        .sort((x, y) => x.KingdomAwardName.localeCompare(y.KingdomAwardName));
+    }
+    msg('aw-msg');
+  } catch (err) {
+    msg('aw-msg', 'Could not load awards or parks: ' + errText(err) + '. Open the Awards tab again to retry.');
+  }
+}
+$id('aw-at').onchange = () => localStorage.setItem('casia.givenAt', $id('aw-at').value);
+$id('aw-file').onchange = async () => {
+  const file = $id('aw-file').files[0];
+  if (file) $id('aw-text').value = await file.text();
+};
+
+function heldAwards(id) {
+  if (!heldCache.has(id)) {
+    heldCache.set(id, ork('Player/AwardsForPlayer', { MundaneId: id }).then(d => {
+      if (!ok(d)) throw d;
+      return Object.values(d.Awards || {}).filter(h => !Number(h.Revoked));
+    }).catch(() => { heldCache.delete(id); return null; })); // a failed read is retried next time
+  }
+  return heldCache.get(id);
+}
+
+// A ladder award with no level given gets the player's next one.
+function prefillLevel(b) {
+  const w = chosenAward(b);
+  if (w && CasiaMatch.isLadder(w) && !b.rank && b.held) b.rank = CasiaMatch.nextLevel(b.held, w);
+}
+
+// After the row's player changes: read their awards again, then redraw.
+async function rereadHeld(b) {
+  const id = b.mundaneId;
+  b.held = undefined;
+  b.rank = b.line.rank;
+  renderAwards();
+  if (!id) return;
+  const held = await heldAwards(id);
+  if (b.mundaneId !== id) return; // changed again meanwhile
+  b.held = held;
+  prefillLevel(b);
+  renderAwards();
+}
+
+$id('btn-aw-check').onclick = async () => {
+  const lines = CasiaMatch.parseAwards($id('aw-text').value);
+  if (!lines.length) return msg('aw-msg', 'Enter at least one "Amtgard Name, Award, Level, Note" line.');
+  if (!awardList) return msg('aw-msg', 'The award list did not load. Open the Awards tab again to retry.');
+  const btn = $id('btn-aw-check');
+  btn.disabled = true;
+  try {
+    awRows = [];
+    heldCache.clear(); // awards may have been entered in the ORK since the last check
+    for (const [i, l] of lines.entries()) {
+      msg('aw-msg', `Looking up ${i + 1} of ${lines.length}…`);
+      const found = l.persona.length >= 2 ? await lookupPlayer(l.persona) : { results: [], mundaneId: '' };
+      const b = { line: l, ...found, awardId: String((CasiaMatch.findAward(awardList, l.award) || {}).KingdomAwardId || ''),
+        rank: l.rank, note: l.note, held: null, status: '' };
+      if (b.mundaneId) b.held = await heldAwards(b.mundaneId);
+      prefillLevel(b);
+      awRows.push(b);
+    }
+    msg('aw-msg', 'Check each row, fix any blanks and anything in the Check column, then Add all.');
+    renderAwards();
+  } catch (err) {
+    msg('aw-msg', 'Lookup failed: ' + errText(err));
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// What the officer should look at before adding this row; '' if nothing.
+function awardRowCheck(b) {
+  const p = b.results.find(r => String(r.MundaneId) === b.mundaneId), w = chosenAward(b);
+  if (!p || !w || b.status === 'Added') return '';
+  if (!CasiaMatch.sameKingdom(p, pm().KingdomId)) return 'Other kingdom: will be skipped.';
+  return b.held === undefined ? 'Reading their awards…' : CasiaMatch.awardCheck(b.held, w, b.rank);
+}
+
+function renderAwards() {
+  $id('aw-table').hidden = $id('aw-actions').hidden = !awRows.length;
+  $id('aw-all').checked = awRows.length > 0 && awRows.every(b => b.picked);
+  $id('aw-rows').replaceChildren(...awRows.map((b, i) => {
+    const tick = el('input', null, { type: 'checkbox', checked: !!b.picked, title: 'Select', ariaLabel: `Select ${b.line.persona}` });
+    tick.onchange = () => { b.picked = tick.checked; $id('aw-all').checked = awRows.every(x => x.picked); };
+    const who = el('select', null, { title: 'Player' });
+    who.append(el('option', b.results.length ? `— choose "${b.line.persona}" —` : `"${b.line.persona}" not found`, { value: '' }),
+      ...b.results.map(r => el('option', `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}`, { value: String(r.MundaneId) })));
+    who.value = b.mundaneId;
+    who.onchange = () => { b.mundaneId = who.value; rereadHeld(b); };
+    const again = el('input', null, { type: 'search', placeholder: 'Search', ariaLabel: `Search again for ${b.line.persona}`, hidden: b.status === 'Added' });
+    again.onchange = async () => {
+      const term = again.value.trim();
+      if (term.length < 2) return msg('aw-msg', 'Type at least 2 letters to search.');
+      again.disabled = true;
+      try {
+        const { results, mundaneId } = await lookupPlayer(term);
+        Object.assign(b, { line: { ...b.line, persona: term }, results, mundaneId, status: '' });
+        msg('aw-msg', results.length ? `${results.length} found for "${term}". Check that row's Player.` : `No one found for "${term}".`);
+        rereadHeld(b);
+      } catch (err) {
+        again.disabled = false;
+        msg('aw-msg', 'Search failed: ' + errText(err));
+      }
+    };
+    const award = el('select', null, { title: 'Award' });
+    award.append(el('option', b.line.award ? `— "${b.line.award}"? —` : '— award —', { value: '' }),
+      ...awardList.map(w => el('option', w.KingdomAwardName, { value: String(w.KingdomAwardId) })));
+    award.value = b.awardId;
+    award.onchange = () => { b.awardId = award.value; b.rank = b.line.rank; prefillLevel(b); renderAwards(); };
+    const rank = el('input', null, { type: 'number', min: 1, max: 12, value: b.rank || '', title: 'Level' });
+    rank.onchange = () => { b.rank = Number(rank.value) > 0 ? Math.floor(Number(rank.value)) : null; renderAwards(); };
+    const note = el('input', null, { value: b.note, title: 'Note', placeholder: 'Note' });
+    note.onchange = () => { b.note = note.value.trim(); };
+    const rm = el('button', '✕', { className: 'secondary', title: 'Drop this row' });
+    rm.onclick = () => { awRows.splice(i, 1); renderAwards(); };
+    const cell = (label, ...xs) => {
+      const td = el('td');
+      td.append(...xs);
+      td.setAttribute('data-label', label);
+      return td;
+    };
+    const tr = el('tr');
+    tr.append(cell('', tick), cell('Player', who, again), cell('Award', award), cell('Level', rank), cell('Note', note),
+      cell('Check', awardRowCheck(b)), cell('Status', b.status), cell('', rm));
+    return tr;
+  }));
+}
+
+// These only change the list on screen; nothing reaches the ORK until Add all.
+$id('aw-all').onchange = () => { for (const b of awRows) b.picked = $id('aw-all').checked; renderAwards(); };
+$id('btn-aw-drop').onclick = () => {
+  if (!awRows.some(b => b.picked)) return msg('aw-msg', 'Tick the rows to remove first.');
+  awRows = awRows.filter(b => !b.picked);
+  msg('aw-msg');
+  renderAwards();
+};
+$id('btn-aw-clear').onclick = () => {
+  if (awRows.some(b => b.status !== 'Added') && !confirm(`Clear all ${awRows.length} rows and the list box?`)) return;
+  awRows = [];
+  $id('aw-text').value = $id('aw-file').value = '';
+  msg('aw-msg');
+  renderAwards();
+};
+
+$id('btn-aw-submit').onclick = async () => {
+  const date = $id('aw-date').value, by = givenByPicker && givenByPicker.player, at = $id('aw-at').value;
+  if (!date) return msg('aw-msg', 'Choose the Date the awards were given.');
+  if (!by) return msg('aw-msg', 'Choose Given by: type a name, then pick it from the suggestions.');
+  if (!at) return msg('aw-msg', 'Choose where the awards were given (Given at).');
+  const todo = awRows.filter(b => b.status !== 'Added');
+  if (todo.some(b => { const w = chosenAward(b); return !b.mundaneId || !w || (CasiaMatch.isLadder(w) && !b.rank); })) {
+    return msg('aw-msg', 'Every row needs a player, an award and, for ladder awards, a level. Drop rows you don\'t want.');
+  }
+  const atName = $id('aw-at').selectedOptions[0].textContent;
+  const btns = ['btn-aw-submit', 'btn-aw-drop', 'btn-aw-clear', 'btn-aw-check'].map($id);
+  for (const x of btns) x.disabled = true;
+  try {
+    for (const b of todo) {
+      const p = b.results.find(r => String(r.MundaneId) === b.mundaneId);
+      const w = chosenAward(b);
+      const rank = CasiaMatch.isLadder(w) ? b.rank : 0;
+      if (!CasiaMatch.sameKingdom(p, pm().KingdomId)) b.status = 'Other kingdom: not added';
+      else {
+        try {
+          // The ORK needs a park or a kingdom as the place; the kingdom is always sent, so a park award also records its kingdom.
+          const d = await ork('Player/AddAward', { Token: jsork.TOKEN, RecipientId: p.MundaneId, KingdomAwardId: w.KingdomAwardId, Rank: rank,
+            Date: date, GivenById: by.MundaneId, Note: b.note, KingdomId: pm().KingdomId, ParkId: at === 'k' ? 0 : Number(at) }, 'POST');
+          if (!ok(d)) throw d;
+          heldCache.delete(b.mundaneId);
+          addLog('award-given', p, `${w.KingdomAwardName}${rank ? ' ' + rank : ''} on ${date}, given by ${by.Persona} at ${atName}${b.note ? ': ' + b.note : ''}`);
+          b.status = 'Added';
+        } catch (err) { b.status = 'Failed: ' + errText(err); }
+      }
+      renderAwards();
+    }
+    localStorage.setItem('casia.givenBy', JSON.stringify({ MundaneId: by.MundaneId, Persona: by.Persona }));
+    msg('aw-msg', `${awRows.filter(b => b.status === 'Added').length} of ${awRows.length} added.`);
+  } finally {
+    for (const x of btns) x.disabled = false;
+  }
 };
 
 // ---------- self sign-in links (signin.php) ----------

@@ -65,6 +65,50 @@
 
   const findClass = (classes, name) => classes.find(c => norm(c.ClassName) === norm(name)) || null;
 
+  // Bulk award text: "Amtgard Name, Award, Level, Note" per line, by tabs if the line has any, else commas.
+  // Everything after the third separator is the note, so a note may contain commas. A header row is skipped.
+  function parseAwards(text) {
+    return String(text).split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => {
+      const sep = l.includes('\t') ? '\t' : ',';
+      const [persona = '', award = '', level = '', ...note] = l.split(sep).map(x => x.trim());
+      return { persona, award, rank: Number(level) > 0 ? Math.floor(Number(level)) : null, note: note.join(sep === '\t' ? ' ' : ', ').trim() };
+    }).filter(r => !/^(amtgard name|persona)$/i.test(r.persona));
+  }
+
+  // Copied from the ORK's class.Award.php (no service call exposes them).
+  // shortcut: goes stale if the ORK adds a kingdom ladder; re-copy pseudoLadderKingdomAwardIds then.
+  const KINGDOM_LADDERS = [7067, 7249, 6628, 5813, 6045, 6050, 6430, 6283, 7055, 6403, 6297, 7273, 7070, 6311, 6310, 7277, 6411, 6771, 6577, 94, 7084, 6171, 6574, 7254, 7513];
+  const ZODIAC = 30, CUSTOM_BASE = 94;
+  const isLadder = w => Number(w.IsLadder) === 1 || KINGDOM_LADDERS.includes(Number(w.KingdomAwardId));
+  const isCustomAward = w => ['Custom Award', 'Custom Title'].includes(w.KingdomAwardName) || ['Custom Award', 'Custom Title'].includes(w.AwardName);
+  // Canonical awards match across kingdoms by AwardId; kingdom-made ones have no real base award, so use their own id.
+  function sameAward(held, w) {
+    const id = Number(w.AwardId);
+    return id > 0 && id !== CUSTOM_BASE ? Number(held.AwardId) === id : Number(held.KingdomAwardId) === Number(w.KingdomAwardId);
+  }
+  const heldLevel = (held, w) => Math.max(0, ...held.filter(h => sameAward(h, w)).map(h => Number(h.Rank) || 0));
+  const topLevel = w => Number(w.AwardId) === ZODIAC ? 12 : 10;
+  // The next level of a ladder award, or null at the top.
+  const nextLevel = (held, w) => heldLevel(held, w) < topLevel(w) ? heldLevel(held, w) + 1 : null;
+
+  // The kingdom award a typed name means, by its kingdom name or base name, with "Order of (the)" optional. Null if none or unclear.
+  function findAward(awards, name) {
+    const key = s => norm(s).replace(/^order of (the )?/, '');
+    if (!key(name)) return null;
+    const own = awards.filter(w => key(w.KingdomAwardName) === key(name));
+    const hits = own.length ? own : awards.filter(w => key(w.AwardName) === key(name));
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  // The Check column: '' when the level is the expected one, else what the officer should look at. held is null if unread.
+  function awardCheck(held, w, rank) {
+    if (!isLadder(w)) return rank ? 'Not a ladder award: level is ignored.' : '';
+    if (!held) return 'Could not read their awards: level not checked.';
+    const has = heldLevel(held, w), next = nextLevel(held, w);
+    if (Number(rank) === next) return '';
+    return `${has ? `Has level ${has}` : 'Has none yet'}; ${next ? `next is ${next}` : 'already at the top'}.`;
+  }
+
   // "2 credits to go until level 3." when 1 or 2 credits from the next level, otherwise ''. Same thresholds as jsork's levelForCredits.
   function nearLevelText(credits) {
     const at = [5, 12, 21, 34, 53];
@@ -107,7 +151,7 @@
       EventStart: date + start.slice(10), EventEnd: day(date, span) + end.slice(10) };
   }
 
-  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn };
+  const api = { sameKingdom, officerPark, parseBulk, exactPlayer, rankPlayers, bestPlayer, findClass, parseAwards, isLadder, isCustomAward, nextLevel, findAward, awardCheck, nearLevelText, deviceLabel, toCsv, carriesSecret, occurrenceOn };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CasiaMatch = api;
 })(this);

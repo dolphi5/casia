@@ -45,6 +45,21 @@ th[aria-sort=descending]::after { content: ' ▼'; }
 .blades { display: flex; gap: .3rem; border-bottom: 2px solid #23395b; margin: 1rem 0 .5rem; }
 .blades button { margin: 0; border-radius: 6px 6px 0 0; background: #dde3ec; color: #23395b; }
 .blades button[aria-current] { background: #23395b; color: #fff; }
+#aw-table td { vertical-align: top; }
+#aw-table td[data-label=Level] input { width: 4.5em; }
+#aw-table td[data-label=Award] { min-width: 11em; }
+#aw-givenby { display: block; }
+@media (max-width: 600px) {
+  /* Four tabs on one line. */
+  .screens button { padding-inline: .6rem; }
+  /* Too many columns for a phone: each award becomes a card. */
+  #aw-table thead { display: none; }
+  #aw-table tr { display: block; padding: .5rem 0; border-bottom: 1px solid #ddd; }
+  #aw-table td { display: block; border: 0; padding: .2rem 0; }
+  #aw-table td[data-label]:not([data-label=''])::before { content: attr(data-label) ' '; font-size: .8rem; opacity: .7; }
+  #aw-table td:empty { display: none; }
+  #aw-table td select, #aw-table td input:not([type=checkbox]) { padding: .5rem; font-size: 1rem; }
+}
 button.small { padding: .2rem .7rem; font-size: .8rem; vertical-align: middle; }
 /* About 20 rows tall, then scrolls under a fixed header. */
 .scroll { max-height: 39rem; overflow-y: auto; margin-bottom: 1.5rem; }
