@@ -16,14 +16,6 @@ A weekly link (Maintenance → Weekly, event setups only) never expires. It take
 
 The ORK doesn't record which app made an event, so `event.php` keeps the IDs of events this site created in its MySQL database. Setup shows "Delete this event" only for those. If the event has sign-ins (ORK attendance, or requests on any of its links, even closed ones), it deletes nothing and shows a warning. It also refuses an event with more than one occurrence, and the ORK refuses if the officer lacks the grant. Deleting also closes the event's open links.
 
-## Offline mode
-
-For a site with no internet. With internet, tick Setup → "Offline mode" and Save on each device that will run the kiosk, in the browser it will use (not a private window). Saving downloads the kingdom's player roster (persona, park, ORK waiver flag, suspended; no legal names), the classes and parks, and each unwaivered player's Jotform status (`waiver.php` checks the whole roster in one call, so the device never holds waiver data). It also registers `sw.js`, which serves the saved app files when the network fails, so the tab can be closed and reopened offline.
-
-Offline, the kiosk keeps each sign-in in `casia.queue` with its own setup (a park sign-in is dated the day it's made). Players with no waiver still sign in, marked "no waiver found", and are told to see an officer. A visitor not in the roster signs in by name; a new player fills in the usual form and the account is made at upload. There are no levels or credit totals, Log out is hidden, and leaving the kiosk needs internet because the ORK checks the password.
-
-Back online: CASIA → password → Maintenance → "Offline sign-ins on this device" → Load into Bulk add, check the rows, Add all. Add all makes the new players' accounts, skips anyone already signed in (so several devices can upload), and looks up each unwaivered player's Jotform waiver with the kiosk's rules. A sign-in leaves the device only once it's in the ORK. Unticking Offline mode in Setup removes the download and `sw.js`, but not unsent sign-ins.
-
 ## Server keys (setup, once per site)
 
 Create a MySQL database for the site in hPanel (one each for test and live; tables are created on first use). Then create `casia-config.php` one folder **above** the web root (on Hostinger: next to `public_html`, not inside it). Never commit it. Hostinger doesn't back up that folder, so keep these values in a password manager, and keep all data in MySQL.
@@ -72,3 +64,4 @@ Test: `node test.mjs` and `php test-waiver.php`
 
 - Pre-paid list import: a CSV of pre-registered players; anyone on it skips sign-in/check-in.
 - Bulk credit update for an event (ORK has no update call, so it would be remove + re-add).
+- Offline queue for bad park Wi-Fi.

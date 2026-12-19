@@ -47,17 +47,6 @@ check(casia_find_waiver($subs, ['persona' => 'bayrd'], $K)['personaOnly'] === tr
 check(casia_find_waiver($subs, ['persona' => 'Bayrd', 'surname' => 'Smith'], $K)['personaOnly'] === false, 'surname confirmed: not persona-only');
 check(!isset(casia_find_waiver($subs, ['persona' => 'x', 'given' => 'jane', 'surname' => 'doe'], $K)['personaOnly']), 'printed-name match is confirmed');
 
-$batch = casia_find_waivers($subs, [
-  ['mundaneId' => 1, 'persona' => 'x', 'given' => 'jane', 'surname' => 'DOE'],
-  ['mundaneId' => 2, 'persona' => 'Bayrd', 'surname' => 'Smith'],
-  ['mundaneId' => 3, 'persona' => 'bayrd'],
-  ['mundaneId' => 4, 'persona' => 'Bayrd', 'given' => 'Kim', 'surname' => 'Jones'],
-  ['mundaneId' => 5, 'persona' => 'Ghost'],
-  ['mundaneId' => 0, 'persona' => 'bayrd'],
-  'junk',
-], $K);
-check($batch === [1 => 'ok', 2 => 'ok', 3 => 'unconfirmed'], 'batch: same rule as one lookup, persona-only unconfirmed, bad rows skipped');
-
 $auths = [['Type' => 'Park', 'Id' => '12'], ['Type' => 'Event', 'Id' => '5']];
 check(casia_kingdom_officer($auths, 27, [11, 12]), 'officer: own kingdom park');
 check(!casia_kingdom_officer($auths, 27, [11]), 'officer: park in another kingdom refused');

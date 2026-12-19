@@ -24,12 +24,6 @@ const settings = () => JSON.parse(localStorage.getItem('casia.settings') || 'nul
 // Officer login is kept on the device so the kiosk survives a closed tab; boot drops it once ORK says it expired.
 const pm = () => JSON.parse(localStorage.getItem('casia.pm') || 'null');
 const savePm = p => localStorage.setItem('casia.pm', JSON.stringify(p));
-// Offline mode (Setup): the kiosk runs from casia.offlineData, downloaded at Save, and keeps sign-ins in casia.queue until
-// Maintenance loads them into Bulk add. The queue is kept apart from settings and login, which a new login replaces.
-const offline = () => !!(settings() || {}).offline;
-const offlineData = () => JSON.parse(localStorage.getItem('casia.offlineData') || 'null');
-const queue = () => JSON.parse(localStorage.getItem('casia.queue') || '[]');
-const saveQueue = q => localStorage.setItem('casia.queue', JSON.stringify(q));
 
 // Once a user has over 6 ORK sessions, a login ends all their other sessions with the same Client label, so a shared
 // 'CASIA/1.0' logged out the other kiosks. A label per device only clears this device's old sessions (password re-checks).
@@ -67,8 +61,7 @@ function el(tag, text, attrs = {}) {
 
 function show(sectionId) {
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== sectionId;
-  // Offline there'd be no logging back in, and the kiosk would be stuck.
-  $id('logout-item').hidden = !pm() || offline();
+  $id('logout-item').hidden = !pm();
   // No About menu on the kiosk, so players can't wander off.
   $id('about-menu').hidden = sectionId === 'kiosk';
 }
@@ -124,7 +117,7 @@ const configText = s => `${s.mode === 'event' ? s.eventName : s.parkName || 'Par
 function renderConfigLabel() {
   const s = settings();
   document.body.className = 'mode-' + (s ? s.mode : 'park');
-  $id('config-label').textContent = s ? configText(s) + (s.offline ? ` · OFFLINE · ${queue().length} saved` : '') : '';
+  $id('config-label').textContent = s ? configText(s) : '';
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -161,7 +154,6 @@ function askPassword() {
   const input = d.querySelector('input');
   input.value = '';
   $id('auth-label').textContent = `Officer password for ${pm().Persona}`;
-  d.querySelector('[value=logout]').hidden = offline();
   d.returnValue = '';
   d.showModal();
   return new Promise(resolve => { d.onclose = () => {
@@ -182,7 +174,7 @@ async function confirmPm() {
     return true;
   } catch (err) {
     jsork.TOKEN = token;
-    alert((offline() ? 'Leaving the kiosk needs internet, because the ORK checks the password. ' : '') + 'Password not accepted: ' + errText(err));
+    alert('Password not accepted: ' + errText(err));
     return false;
   }
 }
@@ -206,7 +198,6 @@ async function openSetup() {
   setupForm.credits.value = s.credits || 1;
   setupForm.deviceName.value = localStorage.getItem('casia.deviceName') || '';
   setupForm.waiverBypass.checked = !!s.waiverBypass;
-  setupForm.offline.checked = !!s.offline;
   document.body.className = 'mode-' + s.mode;
   msg('setup-msg', 'Loading kingdom parks and events…');
   try {
@@ -214,7 +205,7 @@ async function openSetup() {
     await loadEvents(s.eventId, s.eventName);
     await loadOccurrences(setupForm.detailId, setupForm.eventId.value, s.detailId);
     await loadCasiaEvents();
-    msg('setup-msg', s.offline && offlineData() ? `Offline players downloaded ${offlineData().at}. Save again to refresh them.` : '');
+    msg('setup-msg');
   } catch (err) {
     msg('setup-msg', 'Could not load parks/events: ' + errText(err));
   }
@@ -403,13 +394,6 @@ setupForm.onsubmit = async e => {
   const mode = f.mode.value;
   if (mode === 'event' && !f.detailId.value) return msg('setup-msg', 'Choose an event and occurrence.');
   if (mode === 'park' && !f.parkId.value) return msg('setup-msg', 'Choose the park.');
-  let players = 0;
-  if (f.offline.checked) {
-    msg('setup-msg', 'Downloading players for offline use. This can take a minute…');
-    try { players = await downloadOffline(mode, Number(f.parkId.value), f.waiverBypass.checked); } catch (err) {
-      return msg('setup-msg', 'Offline download failed, so nothing was saved: ' + errText(err));
-    }
-  } else if (offline()) leaveOffline();
   localStorage.setItem('casia.deviceName', f.deviceName.value.trim());
   saveSettings({
     mode,
@@ -421,60 +405,14 @@ setupForm.onsubmit = async e => {
     date: f.date.value,
     credits: Number(f.credits.value),
     waiverBypass: f.waiverBypass.checked,
-    offline: f.offline.checked,
   });
   setupDirty = false;
   addLog('setup', null, `${mode} ${f.eventId.value ? f.eventId.selectedOptions[0].textContent : 'park ' + f.parkId.value} ${f.date.value}` +
-    (f.waiverBypass.checked ? '; Jotform waiver check bypassed' : '') + (f.offline.checked ? `; offline mode, ${players} players downloaded` : ''));
+    (f.waiverBypass.checked ? '; Jotform waiver check bypassed' : ''));
   renderConfigLabel();
   enableSetupTabs();
-  msg('setup-msg', f.offline.checked ? `Saved. Ready offline with ${players} players. Test it: turn off Wi-Fi and reopen this page.` : 'Saved.');
+  msg('setup-msg', 'Saved.');
 };
-
-// Offline mode's download, while there is internet: the kingdom's players with persona, park and waiver status (no legal
-// names: those go to waiver.php for the check and aren't kept), the classes and parks, and the app's own files for sw.js.
-// Returns how many players.
-async function downloadOffline(mode, parkId, waiverBypass) {
-  const roster = async (Type, Id) => {
-    const d = await ork('Report/GetPlayerRoster', { Token: jsork.TOKEN, Type, Id }, 'POST');
-    if (!ok(d)) throw d;
-    return d.Roster || [];
-  };
-  const players = (await roster('Kingdom', pm().KingdomId)).filter(r => r.Persona);
-  // The ORK gives a park officer legal names only for their own park, and the waiver check needs them.
-  if (mode === 'park') {
-    const local = new Map((await roster('Park', parkId)).map(r => [String(r.MundaneId), r]));
-    for (const r of players) if (!r.Surname && local.has(String(r.MundaneId))) Object.assign(r, { GivenName: local.get(String(r.MundaneId)).GivenName, Surname: local.get(String(r.MundaneId)).Surname });
-  }
-  let found = {};
-  if (!waiverBypass) { // the bypass is for when Jotform is down
-    const r = await fetch('waiver.php', { method: 'POST', body: JSON.stringify({ token: jsork.TOKEN, players: players.filter(p => Number(p.Waivered) !== 1)
-      .map(p => ({ mundaneId: p.MundaneId, persona: p.Persona, given: p.GivenName, surname: p.Surname })) }) });
-    const d = await r.json().catch(() => ({ error: `waiver.php: HTTP ${r.status}` }));
-    if (d.error) throw new Error(d.error);
-    found = d.found;
-  }
-  localStorage.setItem('casia.offlineData', JSON.stringify({
-    at: new Date().toLocaleString(),
-    classes: await allClasses(),
-    parks: (await kingdomParks()).map(p => ({ ParkId: p.ParkId, Name: p.Name })),
-    players: players.map(p => ({ MundaneId: Number(p.MundaneId), Persona: p.Persona, ParkName: p.ParkName, KAbbr: p.KingdomName, KingdomId: p.KingdomId,
-      Waivered: Number(p.Waivered), Suspended: Number(p.Suspended), waiver: found[p.MundaneId] || '' })),
-  }));
-  await navigator.serviceWorker.register('sw.js');
-  await caches.delete('casia-offline');
-  await (await caches.open('casia-offline')).addAll(['./',
-    ...Array.from(document.querySelectorAll('script[src], link[rel=stylesheet]'), n => n.getAttribute('src') || n.getAttribute('href'))]);
-  await navigator.storage.persist?.(); // asks the browser not to clear this site's storage when space runs low
-  return players.length;
-}
-
-// Offline mode off: drops the download and the saved app files. Sign-ins not yet loaded stay in the queue.
-function leaveOffline() {
-  localStorage.removeItem('casia.offlineData');
-  caches.delete('casia-offline').catch(() => {});
-  navigator.serviceWorker?.getRegistrations().then(rs => rs.forEach(r => r.unregister()), () => {});
-}
 
 // ---------- kiosk ----------
 
@@ -492,7 +430,7 @@ function resume() {
   const s = settings();
   if (s && s.mode === 'park' && s.date !== today()) {
     saveSettings({ ...s, date: today() });
-    if (!s.offline) return openSetup(); // offline, Setup can't load its lists; each offline park sign-in is dated the day it's made
+    return openSetup();
   }
   s ? startKiosk() : openSetup();
 }
@@ -531,15 +469,13 @@ $id('search-form').onsubmit = guard(async e => {
   clearTimeout(searchTimer);
   const term = e.target.term.value.trim();
   msg('kiosk-msg', 'Searching…');
-  const results = offline() ? CasiaMatch.searchOffline(offlineData().players, term) : await jsork.searchservice.searchPlayer(term);
+  const results = await jsork.searchservice.searchPlayer(term);
   if (e.target.term.value.trim() !== term) return; // a newer search is on its way
   // Only on Enter/Search (type-ahead has no submitter), so "Kis" can't grab that player while someone types "Kismit".
   const exact = e.submitter && CasiaMatch.exactPlayer(results, term);
   if (exact) return pick(exact.MundaneId);
-  msg('kiosk-msg', results.length ? '' : `No one found. Try another spelling, or tap ${offline() ? '"Sign in as" or ' : ''}"I'm new".`);
-  $id('results').replaceChildren(...results.map(r => playerChoice(r, guard(e => pickResult(e.currentTarget, r)))),
-    // Offline only the officer's kingdom is downloaded, so a visitor signs in by name and the officer finds them at upload.
-    ...(offline() ? [choice(`Sign in as "${term}"`, 'Not in this list: an officer finds you in the ORK later', guard(() => pick(0, '', { MundaneId: 0, Persona: term })))] : []));
+  msg('kiosk-msg', results.length ? '' : 'No one found. Try another spelling, or tap "I\'m new".');
+  $id('results').replaceChildren(...results.map(r => playerChoice(r, guard(e => pickResult(e.currentTarget, r)))));
 });
 
 // The lookup takes a few seconds and "Checking…" is off-screen on a phone, so the tapped name says it, and the others wait.
@@ -582,15 +518,13 @@ const oneAtATime = fn => async (...args) => {
   try { return await fn(...args); } finally { kioskBusy = false; }
 };
 
-// offlinePlayer: offline, a player not in the downloaded list (a visitor, or a new player), with MundaneId 0.
-const pick = oneAtATime(async (mundaneId, newNote = '', offlinePlayer = null) => {
+const pick = oneAtATime(async (mundaneId, newNote = '') => {
   msg('kiosk-msg', 'Checking…');
-  const p = current = { ...(offlinePlayer || (offline() ? offlineData().players.find(r => r.MundaneId === Number(mundaneId))
-    : await jsork.player.getInfo(mundaneId))), newNote };
+  const p = current = { ...(await jsork.player.getInfo(mundaneId)), newNote };
   if (isSuspended(p)) return done(`${p.Persona} is marked as suspended in the ORK.`, 'Please contact an officer.', READ_MS);
   if (await alreadySignedIn(p)) return done(`${p.Persona}, you're already signed in.`);
-  // With the Jotform bypass on, unwaivered players sign in anyway; submit() notes it in the log. Offline, saveOffline() does.
-  if (offline() || Number(p.Waivered) === 1 || settings().waiverBypass) return showClasses(p);
+  // With the Jotform bypass on, unwaivered players sign in anyway; submit() notes it in the log.
+  if (Number(p.Waivered) === 1 || settings().waiverBypass) return showClasses(p);
   return checkWaiver(p, false);
 });
 
@@ -600,12 +534,7 @@ async function attendanceRows(s = settings(), detailId = s.detailId, date = s.da
   return d.Attendance || [];
 }
 
-// The setup an offline sign-in made now goes to.
-const offlineSetup = (s = settings()) => ({ mode: s.mode, parkId: s.parkId, parkName: s.parkName, eventId: s.eventId, eventName: s.eventName,
-  detailId: s.detailId, date: s.mode === 'park' ? today() : s.date, credits: s.credits });
-
 async function alreadySignedIn(p) {
-  if (offline()) return p.MundaneId > 0 && queue().some(q => q.mundaneId === p.MundaneId && setupKey(q.setup) === setupKey(offlineSetup()));
   return (await attendanceRows()).some(a => Number(a.MundaneId) === Number(p.MundaneId));
 }
 
@@ -636,12 +565,6 @@ async function checkWaiver(p, afterForm) {
     if (afterForm) msg('kiosk-msg', 'We can\'t see your waiver yet. Make sure you pressed Submit on the form, wait a few seconds, and try again.');
     return;
   }
-  await applyWaiver(p, found);
-  return showClasses(p);
-}
-
-// A Jotform waiver was found for p (a GetPlayer record): sets the ORK flag only for the PM's kingdom and a confirmed match.
-async function applyWaiver(p, found) {
   if (found.personaOnly) {
     // The ORK has no surname to confirm it, and personas aren't unique, so this may be someone else's waiver.
     addLog('waiver-unconfirmed', p, `jotform ${found.id} matched by persona only (no surname in the ORK); ORK flag not changed, check and set it by hand`);
@@ -652,6 +575,7 @@ async function applyWaiver(p, found) {
   } else {
     addLog('waiver-found', p, `jotform ${found.id}; kingdom ${p.KingdomId}, ORK flag not changed`);
   }
+  return showClasses(p);
 }
 
 $id('btn-waiver-done').onclick = guard(oneAtATime(() => checkWaiver(current, true)));
@@ -674,17 +598,15 @@ async function addAttendance(p, classId, credits, s = settings()) {
 }
 
 async function showClasses(p) {
-  // Offline there are no credit totals, so no levels.
-  const classes = offline() ? offlineData().classes : await playerClasses(p.MundaneId);
+  const classes = await playerClasses(p.MundaneId);
   for (const w of document.querySelectorAll('#k-class .who')) w.textContent = p.Persona;
-  $id('classes').replaceChildren(...classes.map(c => offline() ? choice(c.ClassName, '', guard(() => submit(p, c))) : classChoice(c, guard(() => submit(p, c)))));
+  $id('classes').replaceChildren(...classes.map(c => classChoice(c, guard(() => submit(p, c)))));
   kioskStep('k-class');
 }
 
 async function submit(p, c) {
   const s = settings();
   for (const b of $id('classes').querySelectorAll('button')) b.disabled = true;
-  if (s.offline) return saveOffline(p, c, s);
   msg('kiosk-msg', 'Signing you in…');
   await addAttendance(p, c.ClassId, s.credits, s);
   addLog('sign-in', p, `${c.ClassName} +${s.credits}` +
@@ -699,19 +621,6 @@ async function submit(p, c) {
     p.newNote ? NOTE_MS : RESET_MS);
 }
 
-// Keeps an offline sign-in on this device until Maintenance loads it into Bulk add, where the waiver is checked again.
-// waiver: 'flag' (ORK flag set), 'ok' or 'unconfirmed' (Jotform at download), 'none', or '' (a visitor: unknown).
-function saveOffline(p, c, s) {
-  const waiver = Number(p.Waivered) === 1 ? 'flag' : !p.MundaneId && !p.newPlayer ? '' : p.waiver || 'none';
-  saveQueue([...queue(), { id: crypto.randomUUID(), at: new Date().toISOString(), setup: offlineSetup(s), mundaneId: p.MundaneId, persona: p.Persona,
-    classId: c.ClassId, className: c.ClassName, waiver, newPlayer: p.newPlayer || null }]);
-  addLog('offline-sign-in', p, `${c.ClassName} +${s.credits}` + (p.newPlayer ? '; new player' : p.MundaneId ? '' : '; not in the list') +
-    (waiver === 'none' ? '; no waiver found' : ''));
-  renderConfigLabel();
-  if (waiver === 'none' && !s.waiverBypass) return done(`Thanks, ${p.Persona}! You're on the list.`, 'We couldn\'t find a Polaris waiver for you. Please see an officer.', READ_MS);
-  done(`Welcome, ${p.Persona}!`, p.newPlayer ? 'Your ORK account will be made when the officer is back online.' : 'You\'re on the list. Your credit goes to the ORK when the officer is back online.');
-}
-
 // ---------- new player ----------
 
 $id('btn-new').onclick = guard(async () => {
@@ -720,7 +629,7 @@ $id('btn-new').onclick = guard(async () => {
   // The officer's kingdom only (another kingdom's players aren't ours to make). Defaults to the park day's park, else the officer's.
   const s = settings(), home = String(s.mode === 'park' ? s.parkId : pm().ParkId);
   const select = $id('new-form').parkId;
-  const parks = offline() ? offlineData().parks : await kingdomParks().catch(() => []);
+  const parks = await kingdomParks().catch(() => []);
   select.replaceChildren(...(parks.length ? parks.map(p => el('option', p.Name, { value: p.ParkId })) : [el('option', 'Your park', { value: pm().ParkId })]));
   select.value = parks.some(p => String(p.ParkId) === home) ? home : String(pm().ParkId);
   kioskStep('k-new');
@@ -733,53 +642,43 @@ $id('new-form').onsubmit = guard(async e => {
   try {
     // Created in the chosen park, always in the PM's kingdom (the list holds only its parks).
     // Waivered only from the bypass's Yes (signed outside Jotform); otherwise the Jotform check sets it.
-    const np = { persona: f.persona.value.trim(), given: f.given.value.trim(), surname: f.surname.value.trim(), email: f.email.value.trim(),
-      userName: f.userName.value.trim(), parkId: Number(f.parkId.value), waivered: settings().waiverBypass && f.waivered.value === '1' };
-    // Offline the account is made at upload (Maintenance → Add all).
-    if (offline()) return await pick(0, '', { MundaneId: 0, Persona: np.persona, Waivered: np.waivered ? 1 : 0, newPlayer: np });
+    const waivered = settings().waiverBypass && f.waivered.value === '1';
+    const userName = f.userName.value.trim(), email = f.email.value.trim();
+    // The ORK doesn't reject a taken username; it quietly adds a random suffix. Search misses personaless accounts.
+    const taken = await new Promise((resolve, reject) => {
+      $.post(ORK + '?', { call: 'SearchService/Player', type: 'USER', search: userName, limit: '2000', Token: jsork.TOKEN }, null, 'json')
+        .done(d => ok(d) ? resolve((d.Result || []).some(x => String(x.UserName).toLowerCase() === userName.toLowerCase())) : reject(d))
+        .fail((x, status) => reject(new Error(`Username check: ${status}`)));
+    });
+    if (taken) { f.userName.focus(); return msg('kiosk-msg', `The ORK username "${userName}" is already taken. Please choose another.`); }
     msg('kiosk-msg', 'Creating your ORK account…');
-    const made = await createOrkPlayer(np);
-    if (made.taken) { f.userName.focus(); return msg('kiosk-msg', `The ORK username "${np.userName}" is already taken. Please choose another.`); }
-    await pick(made.id, made.note);
+    // No email means no reset email, so the player gets a random password shown on screen.
+    const password = email ? '' : newPassword();
+    const res = await ork('Player/CreatePlayer', { Token: jsork.TOKEN, ParkId: Number(f.parkId.value), UserName: userName,
+      GivenName: f.given.value.trim(), Surname: f.surname.value.trim(), Persona: f.persona.value.trim(), Email: email,
+      Waivered: waivered ? 1 : 0, IsActive: 1, ...(email ? {} : { Password: password }) }, 'POST');
+    if (!ok(res)) throw res;
+    let id = Number(res.Detail);
+    if (!id) {
+      const found = await jsork.searchservice.searchPlayer(f.persona.value.trim());
+      id = (found.find(x => x.UserName === userName) || {}).MundaneId;
+    }
+    if (!id) throw new Error('account created but not found yet — search for your name');
+    // Logs say whether an email was given, never the address: the shared log is stored unencrypted.
+    addLog('player-created', { MundaneId: id, Persona: f.persona.value.trim() }, (email ? 'email given' : 'no email') + (waivered ? '; Waivered (signed externally)' : ''));
+    let note = `Your ORK username is ${userName} and your password is ${password}. Write it down, then change it at ork.amtgard.com.`;
+    if (email) {
+      // ORK emails a 24-hour temporary password and a login link. It fails if the ORK's outbound mail is off.
+      const reset = await ork('Authorization/ResetPassword', { UserName: userName, Email: email }, 'POST').catch(e => e);
+      addLog('password-email', { MundaneId: id, Persona: f.persona.value.trim() }, ok(reset) ? 'sent' : 'Failed: ' + errText(reset));
+      note = ok(reset) ? `Check ${email} for your ORK login (username ${userName}). It expires in 24 hours.`
+        : `We couldn't email your ORK login. Use "Forgot password" at ork.amtgard.com with username ${userName} and ${email}.`;
+    }
+    await pick(id, note);
   } finally {
     f.querySelector('button').disabled = false;
   }
 });
-
-// Makes the ORK account for the "I'm new" form's fields, from the kiosk or an offline upload. Returns { taken: true } if the
-// username is in use, else { id, note }: the login details to give the player.
-async function createOrkPlayer({ persona, given, surname, email, userName, parkId, waivered }) {
-  // The ORK doesn't reject a taken username; it quietly adds a random suffix. Search misses personaless accounts.
-  const taken = await new Promise((resolve, reject) => {
-    $.post(ORK + '?', { call: 'SearchService/Player', type: 'USER', search: userName, limit: '2000', Token: jsork.TOKEN }, null, 'json')
-      .done(d => ok(d) ? resolve((d.Result || []).some(x => String(x.UserName).toLowerCase() === userName.toLowerCase())) : reject(d))
-      .fail((x, status) => reject(new Error(`Username check: ${status}`)));
-  });
-  if (taken) return { taken: true };
-  // No email means no reset email, so the player gets a random password shown on screen.
-  const password = email ? '' : newPassword();
-  const res = await ork('Player/CreatePlayer', { Token: jsork.TOKEN, ParkId: parkId, UserName: userName,
-    GivenName: given, Surname: surname, Persona: persona, Email: email,
-    Waivered: waivered ? 1 : 0, IsActive: 1, ...(email ? {} : { Password: password }) }, 'POST');
-  if (!ok(res)) throw res;
-  let id = Number(res.Detail);
-  if (!id) {
-    const found = await jsork.searchservice.searchPlayer(persona);
-    id = (found.find(x => x.UserName === userName) || {}).MundaneId;
-  }
-  if (!id) throw new Error('account created but not found yet — search for your name');
-  // Logs say whether an email was given, never the address: the shared log is stored unencrypted.
-  addLog('player-created', { MundaneId: id, Persona: persona }, (email ? 'email given' : 'no email') + (waivered ? '; Waivered (signed externally)' : ''));
-  let note = `Your ORK username is ${userName} and your password is ${password}. Write it down, then change it at ork.amtgard.com.`;
-  if (email) {
-    // ORK emails a 24-hour temporary password and a login link. It fails if the ORK's outbound mail is off.
-    const reset = await ork('Authorization/ResetPassword', { UserName: userName, Email: email }, 'POST').catch(e => e);
-    addLog('password-email', { MundaneId: id, Persona: persona }, ok(reset) ? 'sent' : 'Failed: ' + errText(reset));
-    note = ok(reset) ? `Check ${email} for your ORK login (username ${userName}). It expires in 24 hours.`
-      : `We couldn't email your ORK login. Use "Forgot password" at ork.amtgard.com with username ${userName} and ${email}.`;
-  }
-  return { id, note };
-}
 
 // ---------- maintenance ----------
 
@@ -806,7 +705,6 @@ async function openMaint() {
   flushLog();
   renderServerLog();
   renderLinks();
-  renderOfflineBox();
   await renderHistory();
 }
 
@@ -1082,8 +980,7 @@ $id('btn-bulk-check').onclick = async () => {
 };
 
 // A sheet row's own date, otherwise the date picked in Maintenance.
-// An offline sign-in (b.setup) keeps the setup it was made for.
-const bulkDate = (b, target = viewSetup()) => b.setup ? b.setup.date : b.line.date || target.date;
+const bulkDate = (b, target = viewSetup()) => b.line.date || target.date;
 
 function renderBulk() {
   $id('b-table').hidden = $id('b-actions').hidden = !bulk.length;
@@ -1092,7 +989,7 @@ function renderBulk() {
     const tick = el('input', null, { type: 'checkbox', checked: !!b.picked, title: 'Select', ariaLabel: `Select ${b.line.persona}` });
     tick.onchange = () => { b.picked = tick.checked; $id('b-all').checked = bulk.every(x => x.picked); };
     const who = el('select');
-    who.append(el('option', b.newPlayer ? `New player "${b.line.persona}": Add all makes the account` : b.results.length ? `— choose "${b.line.persona}" —` : `"${b.line.persona}" not found`, { value: '' }),
+    who.append(el('option', b.results.length ? `— choose "${b.line.persona}" —` : `"${b.line.persona}" not found`, { value: '' }),
       ...b.results.map(r => el('option', `${r.Persona} · ${r.ParkName || ''} ${r.KAbbr || ''}${Number(r.Waivered) === 1 ? '' : ' · NO WAIVER'}`,
         { value: String(r.MundaneId) })));
     who.value = b.mundaneId;
@@ -1123,13 +1020,12 @@ function renderBulk() {
     const rm = el('button', '✕', { className: 'secondary', title: 'Drop this row' });
     rm.onclick = () => { bulk.splice(i, 1); renderBulk(); };
     const tr = el('tr');
-    const s = b.setup;
-    tr.append(el('td').appendChild(tick).parentNode, el('td', s ? `${s.mode === 'event' ? s.eventName : s.parkName || 'Park ' + s.parkId} ${s.date}` : bulkDate(b)));
+    tr.append(el('td').appendChild(tick).parentNode, el('td', bulkDate(b)));
     const whoCell = el('td');
     whoCell.append(who, again);
     tr.append(whoCell);
     for (const c of [cls, cr]) tr.append(el('td').appendChild(c).parentNode);
-    tr.append(el('td', [b.status, b.extra, b.note].filter(Boolean).join('. ')), el('td').appendChild(rm).parentNode);
+    tr.append(el('td', b.status), el('td').appendChild(rm).parentNode);
     return tr;
   }));
 }
@@ -1152,122 +1048,39 @@ $id('btn-bulk-clear').onclick = () => {
 
 $id('btn-bulk-submit').onclick = async () => {
   const todo = bulk.filter(b => b.status !== 'Added');
-  if (todo.some(b => (!b.mundaneId && !b.newPlayer) || !b.classId || !(b.credits > 0))) return msg('bulk-msg', 'Every row needs a player, a class and credits. Drop rows you don\'t want.');
+  if (todo.some(b => !b.mundaneId || !b.classId || !(b.credits > 0))) return msg('bulk-msg', 'Every row needs a player, a class and credits. Drop rows you don\'t want.');
   const btns = ['btn-bulk-submit', 'btn-bulk-drop', 'btn-bulk-clear'].map($id);
   for (const x of btns) x.disabled = true;
   try {
     const target = viewSetup();
-    const signedIn = {}; // setup and date: Set of MundaneIds, loaded once each
+    const signedIn = {}; // date: Set of MundaneIds, loaded once per date
     for (const b of todo) {
-      // An offline new player whose row wasn't pointed at an existing player: make the account now.
-      if (b.newPlayer && !b.mundaneId) {
-        try {
-          const made = await createOrkPlayer(b.newPlayer);
-          if (made.taken) { b.status = `Username "${b.newPlayer.userName}" is taken: no account made. Pick the player above if they exist.`; renderBulk(); continue; }
-          b.mundaneId = String(made.id);
-          b.results = [{ MundaneId: made.id, Persona: b.newPlayer.persona, KingdomId: pm().KingdomId, Waivered: b.newPlayer.waivered ? 1 : 0 }];
-          b.note = 'Give the player their login: ' + made.note;
-        } catch (err) { b.status = 'Failed to make the account: ' + errText(err); renderBulk(); continue; }
-      }
       const p = b.results.find(r => String(r.MundaneId) === b.mundaneId);
       const c = classList.find(x => String(x.ClassId) === b.classId);
-      const setup = b.setup ? { ...b.setup, credits: b.credits } : { ...target, date: bulkDate(b, target) };
-      const already = signedIn[setupKey(setup) + setup.date] ||= new Set((await attendanceRows(setup)).map(a => String(a.MundaneId)));
+      const setup = { ...target, date: bulkDate(b, target) };
+      const already = signedIn[setup.date] ||= new Set((await attendanceRows(setup)).map(a => String(a.MundaneId)));
       if (already.has(b.mundaneId)) b.status = 'Already signed in';
       else if (isSuspended(p)) b.status = 'Suspended in the ORK: not added';
       else {
         try {
           await addAttendance(p, c.ClassId, b.credits, setup);
           already.add(b.mundaneId);
-          addLog('bulk-add', p, `${c.ClassName} +${b.credits} ${setup.date}` + (b.setup ? ' (offline sign-in)' : ''));
+          addLog('bulk-add', p, `${c.ClassName} +${b.credits} ${setup.date}`);
           b.status = 'Added';
-          if (b.setup) b.extra = Number(p.Waivered) === 1 ? '' : await uploadWaiver(p);
         } catch (err) { b.status = 'Failed: ' + errText(err); }
       }
-      // In the ORK now, so off this device.
-      if (b.queueId && ['Added', 'Already signed in'].includes(b.status)) saveQueue(queue().filter(q => q.id !== b.queueId));
       renderBulk();
     }
     const added = bulk.filter(b => b.status === 'Added');
     const dates = new Set(added.map(b => bulkDate(b, target)));
     msg('bulk-msg', `${added.length} of ${bulk.length} added${dates.size === 1 ? ' to ' + [...dates][0] : dates.size ? ` across ${dates.size} dates` : ''}.`);
     renderLog();
-    renderOfflineBox();
-    renderConfigLabel();
     await renderHistory();
   } catch (err) {
     msg('bulk-msg', 'Bulk add failed: ' + errText(err));
   } finally {
     for (const x of btns) x.disabled = false;
   }
-};
-
-// ---------- offline sign-ins ----------
-
-function renderOfflineBox() {
-  const n = queue().length;
-  $id('offline-box').hidden = !n;
-  $id('o-count').textContent = `${n} sign-in${n === 1 ? '' : 's'} made offline, not in the ORK yet. Each stays on this device until Add all puts it in the ORK.`;
-}
-
-// An offline sign-in's waiver, looked up now with the kiosk's rules (and its admin email). Text for the Status column.
-async function uploadWaiver(p) {
-  try {
-    const full = await jsork.player.getInfo(p.MundaneId);
-    if (Number(full.Waivered) === 1) return '';
-    const found = await findWaiver(full);
-    if (!found) return 'NO WAIVER found in Jotform';
-    await applyWaiver(full, found);
-    return found.personaOnly ? 'Waiver matched by persona only: flag not set, check it'
-      : CasiaMatch.sameKingdom(full, pm().KingdomId) ? 'Waiver found: ORK flag set' : 'Waiver found (other kingdom: flag not set)';
-  } catch (err) { return 'Waiver not checked: ' + errText(err); }
-}
-
-// The ORK record for a player picked by id. The search gives the park and kingdom names like a typed row; GetPlayer, for
-// a player renamed since, has no park name. Null if neither finds them.
-async function orkPlayer(persona, mundaneId) {
-  const hit = await lookupPlayer(persona).then(f => f.results.find(r => Number(r.MundaneId) === Number(mundaneId)), () => null);
-  const p = hit || await jsork.player.getInfo(mundaneId).catch(() => null);
-  return p && p.Persona ? { ...p, MundaneId: mundaneId } : null;
-}
-
-$id('btn-offline-load').onclick = async () => {
-  if (bulk.some(b => b.status !== 'Added') && !confirm('Replace the rows already in Bulk add?')) return;
-  const btn = $id('btn-offline-load');
-  btn.disabled = true;
-  try {
-    await allClasses();
-    bulk = [];
-    const saved = queue();
-    for (const [i, q] of saved.entries()) {
-      msg('bulk-msg', `Checking ${i + 1} of ${saved.length}…`);
-      // A visitor typed their name, so find them like a typed Bulk add row. A new player has no account until Add all.
-      let found = { results: [], mundaneId: '' };
-      if (q.mundaneId) {
-        const p = await orkPlayer(q.persona, q.mundaneId);
-        found = p ? { results: [p], mundaneId: String(q.mundaneId) } : found;
-      } else if (!q.newPlayer) found = await lookupPlayer(q.persona).catch(() => found);
-      bulk.push({ line: { persona: q.persona, className: q.className }, ...found, classId: String(q.classId), credits: q.setup.credits,
-        setup: q.setup, queueId: q.id, newPlayer: q.newPlayer,
-        status: '', extra: q.waiver === 'none' ? 'No waiver at the kiosk: checked again at Add all' : '' });
-    }
-    renderBulk();
-    msg('bulk-msg', `${saved.length} offline sign-in${saved.length === 1 ? '' : 's'} loaded. They go to the park day or event they were made for. Check each row, then Add all.`);
-    $id('b-table').scrollIntoView({ behavior: 'smooth' });
-  } catch (err) {
-    msg('bulk-msg', 'Could not load offline sign-ins: ' + errText(err));
-  } finally {
-    btn.disabled = false;
-  }
-};
-
-$id('btn-offline-discard').onclick = () => {
-  const n = queue().length;
-  if (!confirm(`Delete all ${n} offline sign-in${n === 1 ? '' : 's'} from this device? Any not yet added to the ORK are lost.`)) return;
-  addLog('offline-discarded', null, `${n} sign-ins`);
-  saveQueue([]);
-  renderOfflineBox();
-  renderConfigLabel();
 };
 
 function renderLog() {
@@ -1682,12 +1495,14 @@ async function loadRequests(l) {
     bulk = [];
     for (const [i, q] of requests.entries()) {
       msg('link-msg', `Checking ${i + 1} of ${requests.length}…`);
-      // The ORK record, not the phone's word, supplies the name, park and waiver flag shown in the table.
-      const p = await orkPlayer(q.persona, q.mundaneId);
+      // The ORK record, not the phone's word, supplies the name, park and waiver flag shown in the table. The search
+      // gives the park and kingdom names like a typed row; GetPlayer, for a player renamed since, has no park name.
+      const hit = await lookupPlayer(q.persona).then(f => f.results.find(r => Number(r.MundaneId) === Number(q.mundaneId)), () => null);
+      const p = hit || await jsork.player.getInfo(q.mundaneId).catch(() => null);
       bulk.push({
         line: { persona: q.persona, className: q.className },
-        results: p ? [p] : [],
-        mundaneId: p ? String(q.mundaneId) : '',
+        results: p && p.Persona ? [{ ...p, MundaneId: q.mundaneId }] : [],
+        mundaneId: p && p.Persona ? String(q.mundaneId) : '',
         classId: String((classList.find(c => Number(c.ClassId) === Number(q.classId)) || {}).ClassId || ''),
         credits: l.setup.credits,
         status: '',
