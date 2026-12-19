@@ -1,7 +1,7 @@
 /* global $, jsork, CasiaMatch */
 'use strict';
 
-const VERSION = '1.6'; // bump on each release
+const VERSION = '1.7'; // bump on each release
 for (const v of document.querySelectorAll('.app-version')) v.textContent = VERSION;
 const ORK = 'https://ork.amtgard.com/orkservice/Json/index.php';
 const WAIVER_URL = 'https://form.jotform.com/kingdompolaris/amtgard-polaris-kingdom-waiver';
@@ -565,17 +565,25 @@ async function checkWaiver(p, afterForm) {
     if (afterForm) msg('kiosk-msg', 'We can\'t see your waiver yet. Make sure you pressed Submit on the form, wait a few seconds, and try again.');
     return;
   }
+  await applyWaiver(p, found);
+  return showClasses(p);
+}
+
+// Acts on a Jotform match for the kiosk and Bulk add; returns a short note for Bulk add's Status column.
+async function applyWaiver(p, found) {
   if (found.personaOnly) {
     // The ORK has no surname to confirm it, and personas aren't unique, so this may be someone else's waiver.
     addLog('waiver-unconfirmed', p, `jotform ${found.id} matched by persona only (no surname in the ORK); ORK flag not changed, check and set it by hand`);
-  } else if (CasiaMatch.sameKingdom(p, pm().KingdomId)) {
+    return 'Jotform waiver matched by persona only: check and set the flag by hand';
+  }
+  if (CasiaMatch.sameKingdom(p, pm().KingdomId)) {
     const res = await ork('Player/UpdatePlayer', { Token: jsork.TOKEN, MundaneId: p.MundaneId, Active: Number(p.Active) ? 1 : 0, Waivered: 1 }, 'POST');
     if (!ok(res)) throw res;
     addLog('waiver-set', p, 'jotform ' + found.id);
-  } else {
-    addLog('waiver-found', p, `jotform ${found.id}; kingdom ${p.KingdomId}, ORK flag not changed`);
+    return 'waiver set from Jotform';
   }
-  return showClasses(p);
+  addLog('waiver-found', p, `jotform ${found.id}; kingdom ${p.KingdomId}, ORK flag not changed`);
+  return 'Jotform waiver found (other kingdom, flag not changed)';
 }
 
 $id('btn-waiver-done').onclick = guard(oneAtATime(() => checkWaiver(current, true)));
@@ -959,18 +967,20 @@ $id('btn-bulk-check').onclick = async () => {
   btn.disabled = true;
   try {
     await allClasses();
-    bulk = [];
+    const rows = [];
     for (const [i, l] of lines.entries()) {
       msg('bulk-msg', `Looking up ${i + 1} of ${lines.length}…`);
       const found = l.persona.length >= 2 ? await lookupPlayer(l.persona) : { results: [], mundaneId: '' };
-      bulk.push({
+      rows.push({
         line: l, ...found,
         classId: String((CasiaMatch.findClass(classList, l.className) || {}).ClassId || ''),
         credits: l.credits || settings().credits,
         status: '',
       });
     }
-    msg('bulk-msg', 'Check each row, fix any blanks, then Add all.');
+    // The lines are in the table now; clearing the box keeps a second Check names from adding them twice.
+    $id('b-text').value = $id('b-file').value = '';
+    msg('bulk-msg', addToBulk(rows) + ' Check each row, fix any blanks, then Add all.');
     renderBulk();
   } catch (err) {
     msg('bulk-msg', 'Lookup failed: ' + errText(err));
@@ -981,6 +991,25 @@ $id('btn-bulk-check').onclick = async () => {
 
 // A sheet row's own date, otherwise the date picked in Maintenance.
 const bulkDate = (b, target = viewSetup()) => b.line.date || target.date;
+
+// Adds rows below the list already there (a link's requests, then a sheet), skipping a player already in it for that date.
+function addToBulk(rows) {
+  const fresh = rows.filter(r => !(r.mundaneId && bulk.some(b => b.mundaneId === r.mundaneId && bulkDate(b) === bulkDate(r))));
+  bulk.push(...fresh);
+  const dup = rows.length - fresh.length;
+  return `${fresh.length} row${fresh.length === 1 ? '' : 's'} added to the list${dup ? ` (${dup} already in it)` : ''}.`;
+}
+
+// After Add all, unwaivered players get the kiosk's Jotform check. Their attendance stays either way; the note tells the officer to follow up.
+async function bulkWaiver(p) {
+  if (Number(p.Waivered) === 1 || settings().waiverBypass) return '';
+  try {
+    // The search result has no given name or surname, which waiver.php matches on, and the ORK's Active may have just changed.
+    const full = { ...p, ...(await jsork.player.getInfo(p.MundaneId)), MundaneId: p.MundaneId };
+    const found = await findWaiver(full);
+    return found ? await applyWaiver(full, found) : 'NO WAIVER in the ORK or Jotform: follow up';
+  } catch (err) { return 'waiver lookup failed: ' + errText(err); }
+}
 
 function renderBulk() {
   $id('b-table').hidden = $id('b-actions').hidden = !bulk.length;
@@ -1025,7 +1054,7 @@ function renderBulk() {
     whoCell.append(who, again);
     tr.append(whoCell);
     for (const c of [cls, cr]) tr.append(el('td').appendChild(c).parentNode);
-    tr.append(el('td', b.status), el('td').appendChild(rm).parentNode);
+    tr.append(el('td', b.status + (b.note ? ' · ' + b.note : '')), el('td').appendChild(rm).parentNode);
     return tr;
   }));
 }
@@ -1067,6 +1096,8 @@ $id('btn-bulk-submit').onclick = async () => {
           already.add(b.mundaneId);
           addLog('bulk-add', p, `${c.ClassName} +${b.credits} ${setup.date}`);
           b.status = 'Added';
+          renderBulk();
+          b.note = await bulkWaiver(p);
         } catch (err) { b.status = 'Failed: ' + errText(err); }
       }
       renderBulk();
@@ -1492,14 +1523,14 @@ async function loadRequests(l) {
     const { requests } = await signin({ action: 'requests', token: pm().Token, code: l.code, night: l.weekly ? v.date : '' });
     if (!requests.length) return msg('link-msg', l.weekly ? `No requests on that link for ${v.date}. Pick that night's occurrence above.` : 'No requests on that link yet.');
     await allClasses();
-    bulk = [];
+    const rows = [];
     for (const [i, q] of requests.entries()) {
       msg('link-msg', `Checking ${i + 1} of ${requests.length}…`);
       // The ORK record, not the phone's word, supplies the name, park and waiver flag shown in the table. The search
       // gives the park and kingdom names like a typed row; GetPlayer, for a player renamed since, has no park name.
       const hit = await lookupPlayer(q.persona).then(f => f.results.find(r => Number(r.MundaneId) === Number(q.mundaneId)), () => null);
       const p = hit || await jsork.player.getInfo(q.mundaneId).catch(() => null);
-      bulk.push({
+      rows.push({
         line: { persona: q.persona, className: q.className },
         results: p && p.Persona ? [{ ...p, MundaneId: q.mundaneId }] : [],
         mundaneId: p && p.Persona ? String(q.mundaneId) : '',
@@ -1508,9 +1539,10 @@ async function loadRequests(l) {
         status: '',
       });
     }
+    const added = addToBulk(rows);
     renderBulk();
     msg('link-msg');
-    msg('bulk-msg', `${requests.length} request${requests.length > 1 ? 's' : ''} loaded from the link. Check each row, then Add all.`);
+    msg('bulk-msg', `${requests.length} request${requests.length > 1 ? 's' : ''} on the link: ${added} Check each row, then Add all.`);
     $id('b-table').scrollIntoView({ behavior: 'smooth' });
   } catch (err) { msg('link-msg', 'Could not load requests: ' + errText(err)); }
 }
